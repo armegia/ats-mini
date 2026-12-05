@@ -37,10 +37,10 @@ private-fork workflow. Read the repository itself as the source of truth.
     integration, build-tooling work, compile validation, upstream merges for
     the earlier releases, and documentation/release drafting.
   - Anthropic's Claude (Claude Opus 5.5 in Claude Code) analyzed upstream's
-    custom DSP patches, performed the upstream `2.48` merge, implemented the
+    custom DSP patches, performed the upstream `2.48` and `2.50` merges, implemented the
     SYNC suspension with custom SSB patches, diagnosed and fixed the SYNC
     tuning-grid regression, archived the patches, compiled
-    both variants, and drafted the `2.48-sync` documentation and release
+    both variants, and drafted the `2.48-sync` and `2.50-sync` documentation and release
     materials.
   - Goshante's ATS_EX remains credited as the source of the synchronous-AM
     behavior.
@@ -119,8 +119,8 @@ private-fork workflow. Read the repository itself as the source of truth.
   sums in the private Gitea repository `antonio/si4732-dsp-patches`. No license
   has been published for them: do not commit them to this repository or attach
   them to public releases.
-- The current development target is based on upstream `2.48` and is displayed
-  as `2.48-sync`. Keep fork releases as an upstream version plus a suffix rather
+- The current development target is based on upstream `2.50` and is displayed
+  as `2.50-sync`. Keep fork releases as an upstream version plus a suffix rather
   than pretending to be a new upstream release.
 - Current hardware validation used a local AM station at 954 kHz:
   - AM reception worked;
@@ -152,6 +152,10 @@ private-fork workflow. Read the repository itself as the source of truth.
     earlier 954 kHz tests, probably because these signals are weaker; this
     needs more testing. SYNC persistence and SYNC suspension with a custom SSB
     patch have not been tested yet;
+  - the `2.50-sync` build has not been hardware-tested. Besides the dial
+    volume option, upstream `2.49`/`2.50` load the AM and SSB patches faster
+    (1 MHz I2C at 240 MHz CPU, with error checks), so SYNC needs rechecking on
+    it;
   - a limited indoor test indicated that per-mode squelch responds in AM, but
     it was not tested exhaustively; no useful SSB squelch action was observed,
     as expected from the SI4732 SSB-patch signal-metric limitation;
@@ -188,8 +192,10 @@ private-fork workflow. Read the repository itself as the source of truth.
   GitHub update path refuses official releases while the build has a non-empty
   version suffix and displays the expected message. Manual web upload remains
   available in the code but is not hardware-tested; USB flashing is allowed.
-- `v2.48-sync` is the candidate based on upstream `v2.48`. It is not yet
-  released. Candidates are Gitea draft releases without tags: rc1 had the
+- `v2.50-sync` is the next candidate, based on upstream `v2.50`; it is not
+  yet released or hardware-tested.
+- `v2.48-sync` was the previous candidate, based on upstream `v2.48`, and was
+  never released. Candidates are Gitea draft releases without tags: rc1 had the
   SYNC tuning regression; rc2 fixes it and is partly hardware-tested (see
   above). Upstream `2.43` resets saved band frequencies, modes, steps,
   bandwidths, and SSB calibration; the maintainer accepts that.

@@ -1,0 +1,1 @@
+Update the synchronous-AM fork to upstream ATS Mini 2.50, including experimental DSP patch sets with faster loading, VFO A/B, the Off Timer, CAT TS-480/TS-2000 and FM-DX remote control, the option to switch the main dial to volume, and the reworked SSB tuning. Saved band frequencies, modes, steps, bandwidths, and SSB calibration are reset.

@@ -12,6 +12,7 @@
 #include "Storage.h"
 
 #include <time.h>
+#include <WiFi.h>
 
 //
 // Bands Menu
@@ -816,6 +817,17 @@ void doVolume(int16_t enc)
   if(enc) prefsRequestSave(SAVE_SETTINGS);
 }
 
+static void clickVolumeMenu(bool shortPress)
+{
+  if(shortPress)
+  {
+    dialVolume = !dialVolume;
+    prefsRequestSave(SAVE_SETTINGS);
+    statusShow(dialVolume ? "Dial: Volume" : "Dial: Frequency");
+  }
+  else currentCmd = CMD_VOLUME;
+}
+
 static void clickVolume(bool shortPress)
 {
   if(shortPress) muteOn(MUTE_MAIN, !muteOn(MUTE_MAIN)); else currentCmd = CMD_NONE;
@@ -1423,7 +1435,7 @@ static void clickMenu(int cmd, bool shortPress)
     case MENU_BAND:     currentCmd = CMD_BAND;      break;
     case MENU_SETTINGS: currentCmd = CMD_SETTINGS;  break;
     case MENU_SQUELCH:  currentCmd = CMD_SQUELCH;   break;
-    case MENU_VOLUME:   currentCmd = CMD_VOLUME;    break;
+    case MENU_VOLUME:   clickVolumeMenu(shortPress);break;
     case MENU_VFO:      clickVfo(shortPress);       break;
 
     case MENU_SYNC:
@@ -1512,7 +1524,9 @@ static void clickSettings(int cmd, bool shortPress)
       break;
 
     case MENU_LOADEIBI:
+      WiFi.setSleep(false);
       eibiLoadSchedule();
+      WiFi.setSleep(true);
       break;
   }
 }
@@ -1617,7 +1631,7 @@ void selectBand(uint8_t idx, bool drawLoadingPatch)
   currentMode = bands[bandIdx].bandMode;
 
   // Load the selected DSP patch as needed
-  loadDSPPatch(getCurrentBandwidth()->idx, drawLoadingPatch);
+  if(!loadDSPPatch(getCurrentBandwidth()->idx, drawLoadingPatch)) return;
 
   // Switch radio to the selected band
   useBand(&bands[bandIdx]);
@@ -2284,6 +2298,7 @@ static void drawInfo(int x, int y)
     drawMenuText(text, valueX, 64+y+(-1*16), FONT_SMALL);
   }
 
+  if(currentCmd == CMD_NONE && dialVolume) spr.setTextColor(TH.box_bg, TH.box_text);
   drawMenuText("Vol:", labelX, 64+y+(0*16), FONT_SMALL);
   if(muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH))
   {
