@@ -3,9 +3,6 @@
 
 #include "Common.h"
 
-// Number of memory slots
-#define MEMORY_COUNT  99
-
 // Band Types
 #define FM_BAND_TYPE  0
 #define MW_BAND_TYPE  1
@@ -48,7 +45,13 @@
 #define CMD_WIFIMODE   0x3000 // |
 #define CMD_DATETIME   0x3100 // |
 #define CMD_UPDATEFW   0x3200 // |
-#define CMD_ABOUT      0x3300 //-+
+#define CMD_FM_STEREO  0x3300 // |
+#define CMD_DSP_PATCHES 0x3400 // |
+#define CMD_ABOUT      0x3500 // |
+#define CMD_OFFTIMER   0x3600 // |
+#define CMD_ANTCAP     0x3700 // |
+#define CMD_ENC_ACCEL  0x3800 // |
+#define CMD_AMP_CLASS  0x3900 //-+
 
 // UI Layouts
 #define UI_DEFAULT  0
@@ -66,13 +69,23 @@ typedef struct
 {
   uint8_t idx;      // SI473X device bandwidth index
   const char *desc; // Bandwidth description
+  uint32_t hz;     // Nominal filter width; 0 means automatic
 } Bandwidth;
 
 typedef struct
 {
-  int step;         // Step
+  uint32_t freq;    // Frequency in Hz
+  uint8_t band;
+  uint8_t mode;
+  int8_t stepIdx;
+  int8_t bandwidthIdx;
+} VfoState;
+
+typedef struct
+{
+  int step;         // Tuning step in Hz
   const char *desc; // Step description
-  uint8_t spacing;  // Seek spacing
+  uint8_t spacing;  // Receiver seek spacing: 10 kHz for FM, 1 kHz for AM/SSB
 } Step;
 
 typedef struct
@@ -86,52 +99,80 @@ typedef struct
 //
 
 extern Band bands[];
-extern Memory *memories;
+extern uint8_t memoryIdx;
 extern const UTCOffset utcOffsets[];
 extern const char *bandModeDesc[];
 extern const FMRegion fmRegions[];
+extern const char *const fmStereoDesc[];
+extern const char *const sleepModeDesc[];
+extern const char *const uiLayoutDesc[];
+extern const char *const usbModeDesc[];
+extern const char *const tcpModeDesc[];
+extern const char *const bleModeDesc[];
+extern const char *const wifiModeDesc[];
+extern const RDSMode rdsMode[];
 extern int bandIdx;
+extern VfoState vfos[2];
+extern uint8_t vfoIdx;
+extern bool vfoInitialized;
 
-// These are menu commands
-static inline bool isMenuMode(uint16_t cmd)
-{
-  return((cmd>=CMD_BAND) && (cmd<CMD_SETTINGS));
-}
-
-// These are settings
-static inline bool isSettingsMode(uint16_t cmd)
-{
-  return((cmd>=CMD_SETTINGS) && (cmd<CMD_ABOUT));
-}
+void initVfo();
+VfoState captureVfo();
+// Index must be 0 or 1. The active VFO reflects live receiver settings.
+VfoState getVfo(uint8_t index);
+bool selectVfo(uint8_t index);
+void copyVfo();
+// Apply a frequency in the current band and refresh station information.
+// Callers handle validation, VFO bookkeeping and saving preferences.
+bool applyFrequency(uint32_t freq);
+// A preferred mode selects bands with that default mode and applies it before tuning.
+bool setVfoFrequency(uint8_t index, uint32_t freq, int8_t preferredMode = -1);
+bool setMode(uint8_t mode);
 
 uint8_t seekMode(bool toggle = false);
-void drawSideBar(uint16_t cmd, int x, int y, int sx);
+void drawSideBar(uint16_t cmd, int x, int y);
 bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca);
 void doSelectDigit(int16_t enc);
 bool clickHandler(uint16_t cmd, bool shortPress);
-void selectBand(uint8_t idx, bool drawLoadingSSB = true);
+void selectBand(uint8_t idx, bool drawLoadingPatch = true);
+void applyFmStereo();
 int getTotalBands();
 int getTotalModes();
-int getTotalMemories();
+int getTotalFMRegions();
+int getTotalFMStereoModes();
+int getTotalSleepModes();
+int getTotalUILayouts();
+int getTotalUSBModes();
+int getTotalTCPModes();
+int getTotalBluetoothModes();
+int getTotalWiFiModes();
 Band *getCurrentBand();
 uint8_t getFreqInputPos();
 int getFreqInputStep();
 const Step *getCurrentStep();
 const Bandwidth *getCurrentBandwidth();
+const Bandwidth *getDefaultBandwidth();
+bool setBandwidthHz(uint32_t hz);
+// Temporarily select an FM/AM band and bandwidth covering the range; restore
+// receiver settings afterward without requesting a preferences save.
+bool scanBandRange(uint32_t from, uint32_t to, uint32_t step, uint32_t bandwidth,
+                   ScanSample sample, void *context);
 uint8_t getRDSMode();
+int getTotalRDSModes();
 const char *getCurrentModeDesc();
 
 int8_t getCurrentUTCOffset();
 int getTotalUTCOffsets();
-int getTotalFmRegions();
-int getTotalBleModes();
 
 void doSoftMute(int16_t enc);
 void doAgc(int16_t enc);
 void doAvc(int16_t enc);
 void doFmRegion(int16_t enc);
+void doFmStereo(int16_t enc);
+void doRDSMode(int16_t enc);
 void doBandwidth(int16_t enc);
 void doVolume(int16_t enc);
+void doSquelch(int16_t enc);
 void doBrt(int16_t enc);
 void doCal(int16_t enc);
 void doStep(int16_t enc);

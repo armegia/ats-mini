@@ -1,7 +1,9 @@
 #include "Common.h"
 #include "Storage.h"
 #include "Themes.h"
+#include "Utils.h"
 #include "Menu.h"
+#include "Memories.h"
 #include <LittleFS.h>
 #include "nvs_flash.h"
 
@@ -10,6 +12,23 @@
 
 // Preferences saved here
 Preferences prefs;
+
+String prefsReceiverName()
+{
+  Preferences network;
+  char name[RECEIVER_NAME_MAX + 1] = {};
+  if(network.begin("network", true, STORAGE_PARTITION) && network.isKey("receivername"))
+    network.getString("receivername", name, sizeof(name));
+  return receiverNameValid(name)? String(name) : String();
+}
+
+bool prefsSaveReceiverName(const String &name)
+{
+  Preferences network;
+  if(!network.begin("network", false, STORAGE_PARTITION)) return false;
+  if(name.isEmpty()) return !network.isKey("receivername") || network.remove("receivername");
+  return network.putString("receivername", name) == name.length();
+}
 
 static uint32_t itIsTimeToSave = 0;       // Preferences to save, or 0 for none
 static bool savingPrefsFlag    = false;   // TRUE: Saving preferences
@@ -60,8 +79,8 @@ void prefsInvalidate()
 
 struct SavedBand
 {
+  uint32_t currentFreq;   // Current frequency in Hz
   uint8_t bandMode;       // Band mode (FM, AM, LSB, or USB)
-  uint16_t currentFreq;   // Current frequency
   int8_t currentStepIdx;  // Current frequency step
   int8_t bandwidthIdx;    // Index of the table bandwidthFM, bandwidthAM or bandwidthSSB;
   int16_t usbCal;         // USB calibration value
@@ -104,7 +123,7 @@ bool prefsLoadBand(uint8_t idx, bool openPrefs)
   sprintf(name, "Band-%d", idx);
 
   // Read preference
-  bool result = !!prefs.getBytes(name, &value, sizeof(value));
+  bool result = prefs.getBytes(name, &value, sizeof(value))==sizeof(value);
   if(result)
   {
     bands[idx].currentFreq    = value.currentFreq;    // Frequency
@@ -133,7 +152,8 @@ void prefsSaveMemory(uint8_t idx, bool openPrefs)
   sprintf(name, "Memory-%d", idx);
 
   // Write a preference
-  prefs.putBytes(name, &memories[idx], sizeof(memories[idx]));
+  Memory memory = getMemory(idx);
+  prefs.putBytes(name, &memory, sizeof(memory));
 
   // Done with memory preferences
   if(openPrefs) prefs.end();
@@ -149,8 +169,26 @@ bool prefsLoadMemory(uint8_t idx, bool openPrefs)
   // Compose preference name
   sprintf(name, "Memory-%d", idx);
 
-  // Write a preference
-  bool result = !!prefs.getBytes(name, &memories[idx], sizeof(memories[idx]));
+  // Read a preference
+  Memory memory = {};
+  bool result = !!prefs.getBytes(name, &memory, sizeof(memory));
+
+  if(result)
+  {
+    bool validName = false;
+    for(size_t i=0 ; i<sizeof(memory.name) ; i++)
+    {
+      unsigned char c = memory.name[i];
+      if(!c)
+      {
+        validName = true;
+        break;
+      }
+      if(c<0x20 || c>0x7e) break;
+    }
+    if(!validName) memset(memory.name, 0, sizeof(memory.name));
+    setMemory(idx, memory);
+  }
 
   // Done with memory preferences
   if(openPrefs) prefs.end();
@@ -183,11 +221,14 @@ void prefsSave(uint32_t items)
     prefs.putUChar("AmSoftMute",  AmSoftMuteIdx);  // AM soft mute
     prefs.putUChar("SsbSoftMute", SsbSoftMuteIdx); // SSB soft mute
     prefs.putUShort("Sleep",      currentSleep);   // Sleep delay
+    prefs.putFloat("BatteryFactor", batteryFactor);
+    prefs.putUShort("OffTimer", offTimerMinutes);
     prefs.putUChar("Theme",       themeIdx);       // Color theme
     prefs.putUChar("RDSMode",     rdsModeIdx);     // RDS mode
     prefs.putUChar("SleepMode",   sleepModeIdx);   // Sleep mode
     prefs.putUChar("ZoomMenu",    zoomMenu);       // TRUE: Zoom menu
     prefs.putBool("ScrollDir", scrollDirection<0); // TRUE: Reverse scroll
+    prefs.putBool("EncAccel", encoderAcceleration); // TRUE: Encoder acceleration
     prefs.putBool("EncHalfStep", encoderHalfStep); // TRUE: Encoder half-step mode
     prefs.putUChar("UTCOffset",   utcOffsetIdx);   // UTC Offset
     prefs.putUInt("Squelch",      ((uint32_t)currentSquelch[FM]) |
@@ -195,7 +236,14 @@ void prefsSave(uint32_t items)
                                   ((uint32_t)currentSquelch[USB] << 16) |
                                   ((uint32_t)currentSquelch[AM] << 24)); // Squelch
     prefs.putUChar("FmRegion",    FmRegionIdx);    // FM region
+    prefs.putUChar("FmStereo",    fmStereoIdx);    // FM stereo mode
+    if(!ampClassFixedD) prefs.putBool("AmpClassD", ampClassD);
+    prefs.putBool("AudioClamp",   audioClamp);     // Hardware audio clamp present
+    prefs.putBool("AutoAntCap", autoAntennaCapacitor);
+    prefs.putUChar("DSPPatchset", dspPatchesIdx);  // DSP patches
     prefs.putUChar("UILayout",    uiLayoutIdx);    // UI Layout
+    prefs.putChar("WiFiPower", wifiPowerDbm.load());
+    prefs.putChar("BLEPower", blePowerDbm);
     prefs.putUChar("BLEMode",     bleModeIdx);     // Bluetooth mode
     prefs.putUChar("USBMode",     usbModeIdx);     // USB mode
     prefs.putBool("Sync",         syncEnabled);    // Synchronous AM in SSB modes
@@ -205,20 +253,22 @@ void prefsSave(uint32_t items)
     prefs.end();
   }
 
-  if(items & SAVE_BANDS)
+  if(items & (SAVE_BANDS | SAVE_CUR_BAND))
   {
-    // Will be saving to bands
     prefs.begin("bands", false, STORAGE_PARTITION);
-    prefs.putUChar("Version", VER_BANDS);
-    // Save band settings
-    for(int i=0 ; i<getTotalBands() ; i++) prefsSaveBand(i, false);
-    // Done with bands
+    if(items & SAVE_BANDS)
+    {
+      prefs.putUChar("Version", VER_BANDS);
+      for(int i=0 ; i<getTotalBands() ; i++) prefsSaveBand(i, false);
+    }
+    else
+      prefsSaveBand(bandIdx, false);
+
+    // Startup may save defaults before the receiver is ready to capture.
+    if(vfoInitialized) vfos[vfoIdx] = captureVfo();
+    prefs.putBytes("VFOSlots", vfos, sizeof(vfos));
+    prefs.putUChar("VFOActive", vfoIdx);
     prefs.end();
-  }
-  else if(items & SAVE_CUR_BAND)
-  {
-    // Save current band only
-    prefsSaveBand(bandIdx);
   }
 
   if(items & SAVE_MEMORIES)
@@ -263,11 +313,15 @@ bool prefsLoad(uint32_t items)
     AmSoftMuteIdx  = prefs.getUChar("AmSoftMute", AmSoftMuteIdx);   // AM soft mute
     SsbSoftMuteIdx = prefs.getUChar("SsbSoftMute", SsbSoftMuteIdx); // SSB soft mute
     currentSleep   = prefs.getUShort("Sleep", currentSleep);    // Sleep delay
+    float factor = prefs.getFloat("BatteryFactor", DEFAULT_BATTERY_FACTOR);
+    batteryFactor = isfinite(factor) && factor > 0 ? factor : DEFAULT_BATTERY_FACTOR;
+    offTimerMinutes = prefs.getUShort("OffTimer", 0);
     themeIdx       = prefs.getUChar("Theme", themeIdx);         // Color theme
     rdsModeIdx     = prefs.getUChar("RDSMode", rdsModeIdx);     // RDS mode
     sleepModeIdx   = prefs.getUChar("SleepMode", sleepModeIdx); // Sleep mode
     zoomMenu       = prefs.getUChar("ZoomMenu", zoomMenu);      // TRUE: Zoom menu
     scrollDirection = prefs.getBool("ScrollDir", scrollDirection<0)? -1:1; // TRUE: Reverse scroll
+    encoderAcceleration = prefs.getBool("EncAccel", true); // Encoder acceleration
     setEncoderHalfStep(prefs.getBool("EncHalfStep", encoderHalfStep)); // Encoder half-step mode
     utcOffsetIdx   = prefs.getUChar("UTCOffset", utcOffsetIdx); // UTC Offset
     uint32_t squelch = prefs.getUInt("Squelch", ((uint32_t)currentSquelch[FM]) |
@@ -279,7 +333,16 @@ bool prefsLoad(uint32_t items)
     currentSquelch[USB] = (squelch >> 16) & 0xff;
     currentSquelch[AM]  = (squelch >> 24) & 0xff;
     FmRegionIdx    = prefs.getUChar("FmRegion", FmRegionIdx);   // FM region
+    fmStereoIdx    = prefs.getUChar("FmStereo", fmStereoIdx);   // FM stereo mode
+    if(!ampClassFixedD) ampClassD = prefs.getBool("AmpClassD", false);
+    audioClamp     = prefs.getBool("AudioClamp", AUDIO_MUTE >= 0);        // Hardware audio clamp present
+    autoAntennaCapacitor = prefs.getBool("AutoAntCap", false);
+    dspPatchesIdx  = prefs.getUChar("DSPPatchset", DSP_PATCHES_DEFAULT); // Uploaded patch set
     uiLayoutIdx    = prefs.getUChar("UILayout", uiLayoutIdx);   // UI Layout
+    int8_t savedWiFiPowerDbm = prefs.getChar("WiFiPower", WIFI_POWER_DEFAULT_DBM);
+    int8_t savedBlePowerDbm = prefs.getChar("BLEPower", BLE_POWER_DEFAULT_DBM);
+    wifiPowerDbm = wifiPowerValid(savedWiFiPowerDbm) ? savedWiFiPowerDbm : WIFI_POWER_DEFAULT_DBM;
+    blePowerDbm = blePowerValid(savedBlePowerDbm) ? savedBlePowerDbm : BLE_POWER_DEFAULT_DBM;
     bleModeIdx     = prefs.getUChar("BLEMode", bleModeIdx);     // Bluetooth mode
     usbModeIdx     = prefs.getUChar("USBMode", usbModeIdx);     // USB mode
     syncEnabled    = prefs.getBool("Sync", syncEnabled);        // Synchronous AM in SSB modes
@@ -291,6 +354,10 @@ bool prefsLoad(uint32_t items)
 
   if(items & SAVE_BANDS)
   {
+    // Missing or incompatible VFO data is initialized after radio startup.
+    vfos[0] = vfos[1] = {};
+    vfoIdx = 0;
+
     // Will be loading from bands
     prefs.begin("bands", true, STORAGE_PARTITION);
 
@@ -303,6 +370,12 @@ bool prefsLoad(uint32_t items)
 
     // Read band settings
     for(int i=0 ; i<getTotalBands() ; i++) prefsLoadBand(i, false);
+
+    if(prefs.getBytesLength("VFOSlots")==sizeof(vfos) &&
+       prefs.getBytes("VFOSlots", vfos, sizeof(vfos))==sizeof(vfos))
+      vfoIdx = prefs.getUChar("VFOActive", 0);
+    else
+      vfos[0] = vfos[1] = {};
 
     // Done with bands
     prefs.end();

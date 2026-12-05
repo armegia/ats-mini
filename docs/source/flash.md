@@ -42,7 +42,7 @@ Do not omit `boot_app0.bin` when flashing separate files. For older release arch
 To download the latest release, connect the receiver to the internet over Wi-Fi and make sure its date and time are correct.
 
 - On the receiver, open **Settings → Update FW**. Choose **Check** to see the available version, or **Update** to install it.
-- In the web interface, open **Update**, select **Check for updates**, then press **Update**. Use the same login and password as the configuration page, if configured.
+- In the web interface, open **Update**, select **Check for updates**, then press **Update**. Use the login and password set on the Wi-Fi page, if configured.
 
 The matching firmware is selected automatically. If that version is already installed, the receiver shows "Already up to date".
 
@@ -61,7 +61,7 @@ Upload from one browser at a time; if the connection drops, reconnect and retry.
 
 Works on: Windows, macOS, Linux
 
-This is the simplest method, but you need a browser that supports the [Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). This means Chrome and [some other browsers](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API#browser_compatibility). No, Firefox and Safari can't do it.
+This is the simplest method, but you need a browser that supports the [Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). This means Chrome, Edge, Firefox, and [some other browsers](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API#browser_compatibility). No, Safari can't do it.
 
 ```{tip}
 On Linux, please make sure that the user account that runs your browser has the [necessary permissions](https://www.reddit.com/r/linuxquestions/comments/vqzev0/browser_serial_port_fails_to_open/) to access the serial port.
@@ -79,6 +79,8 @@ On Linux, please make sure that the user account that runs your browser has the 
 10. Check out the firmware version in Menu -> Settings -> About on the receiver.
 
 ![](_static/esp-web-flasher.png)
+
+Alternatively, you can use the [ESPConnect](https://thelastoutpostworkshop.github.io/ESPConnect/) tool, but it only allows uploading one binary file at a time.
 
 ## Flash Download Tool
 

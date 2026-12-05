@@ -2,8 +2,14 @@
 #define COMMON_H
 
 #include <stdint.h>
+#include <atomic>
 #include "Display.h"
 #include <SI4735-fixed.h>
+
+static constexpr uint16_t DISPLAY_WIDTH  = 320;
+static constexpr uint16_t DISPLAY_HEIGHT = 170;
+static constexpr uint32_t BACKGROUND_REFRESH_TIME = 5000; // Fallback screen refresh and date/time alternation interval (ms).
+static constexpr uint32_t BMP_FILE_SIZE = 66 + (uint32_t)DISPLAY_WIDTH * DISPLAY_HEIGHT * 2;
 
 // Shorthands for the LovyanGFX fonts used by the UI
 static constexpr const lgfx::IFont* FONT_DEFAULT = &lgfx::fonts::Font0;  // 6x8 system font
@@ -20,12 +26,12 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define AUTHORS_LINE3  "Goshante, G8PTN (Dave), R9UCL (Max Arnold),"
 #define AUTHORS_LINE4  "Marat Fayzullin"
 
-#define VER_APP        240  // Firmware version
+#define VER_APP        248  // Firmware version
 #define VER_APP_SUFFIX "-sync" // Fork release suffix
 #define VER_OTA          1  // OTA compatibility; bump when a full USB flash is required
 #define VER_SETTINGS    71  // Settings version
 #define VER_MEMORIES    71  // Memories version
-#define VER_BANDS       72  // Bands version
+#define VER_BANDS       73  // Bands and VFO slots version
 #define VER_STORAGE      0  // LittleFS storage version
 
 // Modes
@@ -35,12 +41,20 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define AM            3
 
 // RDS Modes
+#define RDS_OFF       0b00000000  // Off
 #define RDS_PS        0b00000001  // Station name
 #define RDS_CT        0b00000010  // Time
 #define RDS_PI        0b00000100  // PI code
 #define RDS_RT        0b00001000  // Radio text
 #define RDS_PT        0b00010000  // Program type
 #define RDS_RBDS      0b00100000  // Use US PTYs
+
+// DSP patch options
+#define DSP_PATCHES_DEFAULT      0
+
+// FM stereo modes
+#define FM_STEREO_AUTO 0 // Let the receiver blend down to mono on weak signals
+#define FM_STEREO_MONO 1 // Force mono audio
 
 // Sleep modes
 #define SLEEP_LOCKED   0 // Lock the encoder
@@ -54,8 +68,9 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define RESET_PIN     16            // GPIO16   SI4732/5 Reset
 #define ESP32_I2C_SCL  8            // GPIO8    SI4732/5 Clock
 #define ESP32_I2C_SDA 18            // GPIO18   SI4732/5 Data
-#define AUDIO_MUTE    17            // GPIO17   Hardware L/R mute, controlled via SI4735 code (1 = Mute)
-#define PIN_AMP_EN    -1            // T-Embed shield has no separate amp enable pin
+#define AUDIO_MUTE    -1            // No separate audio clamp
+#define PIN_AMP_EN    17            // GPIO17   Amplifier control (0 = Enable)
+#define AMP_ENABLE_LEVEL LOW
 
 // Display PINs
 #define PIN_LCD_BL    15            // GPIO15   LCD backlight (PWM brightness control)
@@ -73,8 +88,9 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define RESET_PIN     16            // GPIO16   SI4732/5 Reset
 #define ESP32_I2C_SCL 17            // GPIO17   SI4732/5 Clock
 #define ESP32_I2C_SDA 18            // GPIO18   SI4732/5 Data
-#define AUDIO_MUTE     3            // GPIO3    Hardware L/R mute, controlled via SI4735 code (1 = Mute)
+#define AUDIO_MUTE     3            // GPIO3    Hardware L/R mute, controlled by firmware (1 = Mute)
 #define PIN_AMP_EN    10            // GPIO10   Hardware Audio Amplifer enable (1 = Enable)
+#define AMP_ENABLE_LEVEL HIGH
 
 // Display PINs
 #define PIN_LCD_BL    38            // GPIO38   LCD backlight (PWM brightness control)
@@ -92,7 +108,7 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define LAST_ITEM(array)  (ITEM_COUNT(array) - 1)
 
 // BFO and Calibration limits (MAX_BFO + MAX_CAL <= 16000)
-#define MAX_BFO       14000  // Maximum range for currentBFO = +/- MAX_BFO
+#define MAX_BFO       14000  // Maximum SSB offset from the receiver frequency, in Hz
 #define MAX_CAL       2000   // Maximum range for currentCAL = +/- MAX_CAL
 
 // Network connection modes
@@ -105,16 +121,22 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 // Bluetooth modes
 #define BLE_OFF        0 // Bluetooth is disabled
 #define BLE_ADHOC      1 // Ad hoc BLE serial protocol
-#define BLE_HID        2 // BLE HID central
-#define BLE_UNPAIR_ALL 3 // Clear all BLE bonds, then disable Bluetooth
+#define BLE_KENWOOD    2 // Kenwood CAT over BLE serial
+#define BLE_FMDX       3 // FM-DX protocol over BLE serial
+#define BLE_HID        4 // BLE HID central
+#define BLE_UNPAIR_ALL 5 // Clear all BLE bonds, then disable Bluetooth
 
 // USB modes
 #define USB_OFF        0 // USB is disabled
 #define USB_ADHOC      1 // Ad hoc serial protocol
+#define USB_KENWOOD    2 // Kenwood CAT protocol
+#define USB_FMDX       3 // FM-DX protocol
 
 // TCP modes
 #define TCP_OFF        0 // TCP control is disabled
 #define TCP_ADHOC      1 // Ad hoc protocol over TCP
+#define TCP_KENWOOD    2 // Kenwood CAT over TCP
+#define TCP_FMDX       3 // FM-DX protocol over TCP
 
 //
 // Data Types
@@ -124,10 +146,11 @@ typedef struct
 {
   const char *bandName;   // Band description
   uint8_t bandType;       // Band type (FM, MW, or SW)
-  uint8_t bandMode;       // Band mode (FM, AM, LSB, or USB)
-  uint16_t minimumFreq;   // Minimum frequency of the band
-  uint16_t maximumFreq;   // Maximum frequency of the band
-  uint16_t currentFreq;   // Default frequency or current frequency
+  uint8_t bandMode;       // Current mode (FM, AM, LSB, or USB)
+  uint8_t defaultMode;    // Factory mode; not overwritten by preferences
+  uint32_t minimumFreq;   // Minimum frequency of the band in Hz
+  uint32_t maximumFreq;   // Maximum frequency of the band in Hz
+  uint32_t currentFreq;   // Default or current frequency in Hz
   int8_t currentStepIdx;  // Default frequency step
   int8_t bandwidthIdx;    // Index of the table bandwidthFM, bandwidthAM or bandwidthSSB;
   int16_t usbCal;         // USB calibration value
@@ -144,7 +167,7 @@ typedef struct __attribute__((packed))
 
 typedef struct
 {
-  uint16_t freq;          // Frequency
+  uint32_t freq;          // Frequency in Hz
   const char *name;       // Frequency name
 } NamedFreq;
 
@@ -177,8 +200,7 @@ extern uint8_t snr;
 
 extern uint8_t volume;
 extern uint8_t currentSquelch[];
-extern uint16_t currentFrequency;
-extern int16_t currentBFO;
+extern uint32_t currentFrequency;  // Hz
 extern uint8_t currentMode;
 extern bool syncEnabled;
 extern uint16_t currentCmd;
@@ -188,6 +210,7 @@ extern uint8_t sleepModeIdx;
 extern bool zoomMenu;
 extern int8_t scrollDirection;
 extern bool encoderHalfStep;
+extern bool encoderAcceleration;
 extern uint8_t utcOffsetIdx;
 extern uint8_t uiLayoutIdx;
 
@@ -196,6 +219,7 @@ extern int8_t AmAgcIdx;
 extern int8_t SsbAgcIdx;
 extern int8_t AmAvcIdx;
 extern int8_t SsbAvcIdx;
+extern bool ssbAvcHold;
 extern int8_t AmSoftMuteIdx;
 extern int8_t SsbSoftMuteIdx;
 extern uint8_t rdsModeIdx;
@@ -204,6 +228,10 @@ extern uint8_t tcpModeIdx;
 extern uint8_t bleModeIdx;
 extern uint8_t wifiModeIdx;
 extern uint8_t FmRegionIdx;
+extern uint8_t fmStereoIdx;
+extern bool audioClamp;
+extern bool autoAntennaCapacitor;
+extern uint8_t dspPatchesIdx;
 
 extern int8_t agcIdx;
 extern int8_t agcNdx;
@@ -214,23 +242,36 @@ extern const int CALMax;
 
 static inline bool isSSB() { return(currentMode>FM && currentMode<AM); }
 
-void useBand(const Band *band);
+void useBand(Band *band);
 void setEncoderHalfStep(bool enabled);
-bool updateFrequency(int newFreq, bool wrap = true);
-bool updateBFO(int newBFO, bool wrap = true);
-bool doSeek(int16_t enc);
+uint16_t getReceiverFrequency(uint32_t freq);
+int getCurrentBFO();
+bool updateFrequency(int64_t newFreq, bool wrap = true);
+bool doSeek(int16_t enc, int16_t enca);
+// FM/AM hardware seek; return whether the display needs updating.
+bool seekStation(bool up);
 bool clickFreq(bool shortPress);
 uint8_t doAbout(int16_t enc);
 bool consumeAbortPending();
 
-// Battery.c
-float batteryMonitor();
+// Battery.cpp
+constexpr float DEFAULT_BATTERY_FACTOR = 1.702f; // Millivolts per ADC count
+extern float batteryFactor;
+float batteryMonitor(float factor = batteryFactor);
+float batteryCalibrationFactor(float measuredVolts);
 bool drawBattery(int x, int y);
 
-// Scan.c
-void scanRun(uint16_t centerFreq, uint16_t step);
-float scanGetRSSI(uint16_t freq);
-float scanGetSNR(uint16_t freq);
+// Scan.c (frequencies and steps in Hz)
+using ScanSample = bool (*)(uint32_t freq, uint8_t rssi, uint8_t snr, void *context);
+// Synchronous sweep within the current band/mode/bandwidth. Callback receives
+// actual tuned Hz and native RSSI/SNR; it must not retune or change radio settings.
+// Return false from the callback to stop the sweep.
+// Caller owns muting, BFO setup, seekStop reset and tuning restoration.
+// False means invalid range, cancellation or tune failure.
+bool scanSweep(uint32_t from, uint32_t to, uint32_t step, ScanSample sample, void *context);
+void scanRun(uint32_t centerFreq, uint32_t step);
+float scanGetRSSI(uint32_t freq);
+float scanGetSNR(uint32_t freq);
 
 // Station.c
 const char *getStationName();
@@ -240,25 +281,46 @@ const char *getRdsTime();
 uint16_t getRdsPiCode();
 void clearStationInfo();
 bool checkRds();
-bool identifyFrequency(uint16_t freq, bool periodic = false);
+bool identifyFrequency(uint32_t freq, bool periodic = false);
+
+// Wi-Fi and Bluetooth LE TX power settings
+constexpr int8_t WIFI_POWER_DEFAULT_DBM = 17; // 16.5 dBm, displayed as 17 dBm
+constexpr int8_t BLE_POWER_DEFAULT_DBM = 0;   // Whole dBm
+struct BlePowerOption
+{
+  int8_t dbm;
+  int8_t level; // SDK enum
+};
+
+extern const int8_t wifiPowerOptions[]; // Integer dBm labels
+extern const size_t wifiPowerCount;
+extern const BlePowerOption blePowerOptions[];
+extern const size_t blePowerCount;
+extern std::atomic<int8_t> wifiPowerDbm;
+extern int8_t blePowerDbm;
+
+bool wifiPowerValid(int power);
+bool blePowerValid(int power);
+bool wifiApplyPower();
+void bleApplyPower();
 
 // Network.cpp
 int8_t getWiFiStatus();
 char *getWiFiIPAddress();
-void netInit(uint8_t netMode, bool showStatus = true);
+static constexpr size_t RECEIVER_NAME_MAX = 16;
+extern String receiverName;
+String receiverHostname(String name);
+bool receiverNameValid(const String &name);
+void netInit(uint8_t netMode);
 void netStop();
 bool ntpIsAvailable();
-bool ntpSyncTime();
 
+void netSetScanHidden(bool enabled);
 void netRequestConnect();
-void netTickTime();
+bool netTickTime();
 
-// Remote.c
-#define REMOTE_CHANGED   1
-#define REMOTE_CLICK     2
-#define REMOTE_PREFS     4
-#define REMOTE_SHORT_PRESS 8
-#define REMOTE_PRESSED   16
-#define REMOTE_DIRECTION 8
+// Shared receiver control actions. Return whether the display needs updating.
+bool handleRotation(int16_t enc, int16_t accelerated, bool pressed = false);
+bool handleClick(bool shortPress);
 
 #endif // COMMON_H

@@ -184,3 +184,24 @@ private-fork workflow. Read the repository itself as the source of truth.
   and delete the temporary file after the API operation.
 - Create the repository as private and obtain its SSH clone URL from the API
   response rather than constructing it manually.
+
+## Upstream conventions
+
+Upstream added its own `AGENTS.md` in the `v2.41`-`v2.48` range. Its rules that
+are not already covered above also apply to this fork:
+
+- Internal DRAM/heap is scarce; PSRAM is plentiful. Balance memory savings with
+  performance, safety, and simplicity.
+- Do not create new unit tests unless explicitly asked. Keep unit tests within
+  the parser boundary. Do not add handler, session, or firmware tests, or mock
+  Arduino/radio dependencies to test them.
+- Run repository checks: `uv run prek run --all-files`.
+- Changelog fragments describe only the user-visible change, in plain
+  language, without implementation details. See `pyproject.toml` for
+  categories.
+- Report validation performed and any behavior needing hardware testing.
+
+Upstream also says not to compile unless asked and builds with plain
+`arduino-cli compile --jobs 8 --warnings all ats-mini`. In this fork the
+maintainer has asked for the OSPI and QSPI builds described above as part of
+normal validation.

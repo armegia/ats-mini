@@ -4,7 +4,7 @@
 #include "Menu.h"
 #include "Draw.h"
 
-void drawLayoutDefault(const char *statusLine1, const char *statusLine2)
+void drawLayoutDefault()
 {
   // Draw preferences write request icon
   drawSaveIndicator(SAVE_OFFSET_X, SAVE_OFFSET_Y);
@@ -44,31 +44,33 @@ void drawLayoutDefault(const char *statusLine1, const char *statusLine2)
   );
 
   // Show station or channel name, if present
-  if(*getStationName() == 0xFF)
-    drawLongStationName(getStationName() + 1, MENU_OFFSET_X + 1 + 76 + MENU_DELTA_X + 2, RDS_OFFSET_Y);
-  else if(*getStationName())
-    drawStationName(getStationName(), RDS_OFFSET_X, RDS_OFFSET_Y);
+  const char *stationName = getStationName();
+  if(*stationName == 0xFF)
+    drawLongStationName(stationName + 1, MENU_OFFSET_X + MENU_WIDTH + 2, RDS_OFFSET_Y);
+  else if(*stationName)
+    drawStationName(stationName, RDS_OFFSET_X, RDS_OFFSET_Y);
 
   // Draw left-side menu/info bar
   // @@@ FIXME: Frequency display (above) intersects the side bar!
-  drawSideBar(currentCmd, MENU_OFFSET_X, MENU_OFFSET_Y, MENU_DELTA_X);
+  drawSideBar(currentCmd, MENU_OFFSET_X, MENU_OFFSET_Y);
 
   // Draw S-meter
   drawSMeter(getStrength(rssi), METER_OFFSET_X, METER_OFFSET_Y);
 
-  // Indicate FM pilot detection (stereo indicator)
-  drawStereoIndicator(METER_OFFSET_X, METER_OFFSET_Y, (currentMode==FM) && rx.getCurrentPilot());
+  // Indicate FM pilot detection, unless the audio is pinned to mono
+  drawStereoIndicator(METER_OFFSET_X, METER_OFFSET_Y,
+    (currentMode==FM) && (fmStereoIdx!=FM_STEREO_MONO) && rx.getCurrentPilot());
 
   if(currentCmd == CMD_SCAN)
   {
-    drawScanGraphs(isSSB()? (currentFrequency + currentBFO/1000) : currentFrequency);
+    drawScanGraphs(currentFrequency);
   }
-  else if(!drawWiFiStatus(statusLine1, statusLine2, STATUS_OFFSET_X, STATUS_OFFSET_Y))
+  else if(!drawStatus(STATUS_OFFSET_X, STATUS_OFFSET_Y))
   {
     // Show radio text if present, else show frequency scale
     if(*getRadioText() || *getProgramInfo())
       drawRadioText(STATUS_OFFSET_Y, STATUS_OFFSET_Y + 25);
     else
-      drawScale(isSSB()? (currentFrequency + currentBFO/1000) : currentFrequency);
+      drawScale(currentFrequency);
   }
 }

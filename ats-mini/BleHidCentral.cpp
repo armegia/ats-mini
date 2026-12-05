@@ -11,7 +11,7 @@
 #undef private
 
 #include "BleHidCentral.h"
-#include "Draw.h"
+#include "Utils.h"
 #include <string.h>
 
 static BLEUUID hidServiceUUID((uint16_t)0x1812);
@@ -237,16 +237,12 @@ void BleHidCentral::onScanStart()
   char statusLine[40];
   uint8_t maxAttempts = MAX_SCAN_ATTEMPTS;
 
-  drawScreen();
   if (maxAttempts)
-  {
     snprintf(statusLine, sizeof(statusLine), "Scanning for BLE HID %u/%u...", scanAttempts, maxAttempts);
-    drawScreen(statusLine);
-  }
   else
-    drawScreen("Scanning for BLE HID...");
+    strlcpy(statusLine, "Scanning for BLE HID...", sizeof(statusLine));
 
-  delay(500);
+  statusShow(statusLine);
 }
 
 bool BleHidCentral::acceptsAdvertisement(BLEAdvertisedDevice& device)
@@ -377,7 +373,6 @@ void BleHidCentral::handleInputReport(BLERemoteCharacteristic* characteristic, c
   }
 
   if (!decoded) return;
-  abortPending = true;
 
   bool volumeIncrementPressed = !!(pressedMask_ & VolumeIncrementPressed);
   bool volumeDecrementPressed = !!(pressedMask_ & VolumeDecrementPressed);
@@ -394,6 +389,7 @@ void BleHidCentral::handleInputReport(BLERemoteCharacteristic* characteristic, c
 
   if (hasPlayPause && !playPausePressed)
   {
+    abortPending = true;
     playPausePressedAt = now;
     ignoreNextPlayPauseRelease = false;
   }
@@ -403,6 +399,7 @@ void BleHidCentral::handleInputReport(BLERemoteCharacteristic* characteristic, c
 
   if (hasVolumeIncrement && !volumeIncrementPressed && pendingState.rotation < 32767)
   {
+    abortPending = true;
     pendingState.rotation++;
     if (playPausePressed)
     {
@@ -413,6 +410,7 @@ void BleHidCentral::handleInputReport(BLERemoteCharacteristic* characteristic, c
 
   if (hasVolumeDecrement && !volumeDecrementPressed && pendingState.rotation > -32768)
   {
+    abortPending = true;
     pendingState.rotation--;
     if (playPausePressed)
     {
@@ -423,12 +421,14 @@ void BleHidCentral::handleInputReport(BLERemoteCharacteristic* characteristic, c
 
   if (hasScanNext && !scanNextPressed && pendingState.rotation < 32767)
   {
+    abortPending = true;
     pendingState.rotation++;
     holdVirtualPush();
   }
 
   if (hasScanPrevious && !scanPreviousPressed && pendingState.rotation > -32768)
   {
+    abortPending = true;
     pendingState.rotation--;
     holdVirtualPush();
   }

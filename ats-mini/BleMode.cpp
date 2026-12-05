@@ -2,14 +2,48 @@
 #include "Themes.h"
 #include "Remote.h"
 #include "Draw.h"
+#include "Utils.h"
 #include "Storage.h"
 #include "BleHidCentral.h"
 #include "BleMode.h"
 #include <host/ble_store.h>
 
+const BlePowerOption blePowerOptions[] = {
+  {-12, ESP_PWR_LVL_N12},
+  {-9, ESP_PWR_LVL_N9},
+  {-6, ESP_PWR_LVL_N6},
+  {-3, ESP_PWR_LVL_N3},
+  {0, ESP_PWR_LVL_N0},
+  {3, ESP_PWR_LVL_P3},
+  {6, ESP_PWR_LVL_P6},
+  {9, ESP_PWR_LVL_P9}
+};
+const size_t blePowerCount = sizeof(blePowerOptions) / sizeof(blePowerOptions[0]);
+
+int8_t blePowerDbm = BLE_POWER_DEFAULT_DBM;
+
+bool blePowerValid(int power)
+{
+  for(const auto &option : blePowerOptions)
+    if(power == option.dbm) return true;
+  return false;
+}
+
+void bleApplyPower()
+{
+  if(!BLEDevice::getInitialized() || esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_ENABLED) return;
+  for(const auto &option : blePowerOptions)
+    if(option.dbm == blePowerDbm)
+    {
+      BLEDevice::setPower(static_cast<esp_power_level_t>(option.level));
+      return;
+    }
+}
+
 static BleUartPeripheral BLESerial;
 static BleHidCentral BLEHid;
 static RemoteState remoteBLEState;
+static bool hidPushAndRotate = false;
 
 static void bleControllerDisable()
 {
@@ -52,6 +86,8 @@ int8_t getBleStatus()
 //
 void bleStop()
 {
+  hidPushAndRotate = false;
+  remoteBLEState = RemoteState{};
   if (BLESerial.isStarted())
     BLESerial.end();
 
@@ -72,7 +108,7 @@ void bleInit(uint8_t bleMode)
     // The BLE store is initialized lazily, so initialize it even when the
     // receiver was previously in Off mode.
     if (!BLEDevice::getInitialized())
-      BLEDevice::init(RECEIVER_NAME);
+      BLEDevice::init(receiverName.c_str());
 
     if (BLEDevice::getInitialized())
       ble_store_clear();
@@ -88,63 +124,88 @@ void bleInit(uint8_t bleMode)
   switch(bleMode)
   {
     case BLE_ADHOC:
-      BLESerial.begin(RECEIVER_NAME);
+    case BLE_KENWOOD:
+    case BLE_FMDX:
+      BLESerial.begin(receiverName.c_str());
       break;
     case BLE_HID:
-      BLEHid.begin(RECEIVER_NAME);
+      BLEHid.begin(receiverName.c_str());
       break;
   }
 }
 
-int bleLoop(uint8_t bleMode)
+static RemoteProtocol selectedProtocol(uint8_t mode)
 {
-  if (bleMode == BLE_ADHOC)
-  {
-    if (BLESerial.isConnected())
-      remoteTickTime(&BLESerial, &remoteBLEState);
-    if (!BLESerial.isConnected()) return 0;
-    if (BLESerial.available())
-      return remoteDoCommand(&BLESerial, &remoteBLEState, BLESerial.read());
-    return 0;
-  }
+  return mode == BLE_KENWOOD ? RemoteProtocol::Kenwood :
+         mode == BLE_FMDX ? RemoteProtocol::FmDx : RemoteProtocol::Adhoc;
+}
+
+static InputEvent bleReadInput(uint8_t& byte)
+{
+  return BLESerial.readInput(byte);
+}
+
+bool blePushAndRotate()
+{
+  return hidPushAndRotate;
+}
+
+bool bleLoop(uint8_t bleMode)
+{
+  if(bleMode != BLE_HID) hidPushAndRotate = false;
+  if (bleMode == BLE_ADHOC || bleMode == BLE_KENWOOD || bleMode == BLE_FMDX)
+    return remoteLoop(BLESerial, remoteBLEState, bleReadInput,
+                      selectedProtocol(bleMode));
 
   if (bleMode != BLE_HID)
-    return 0;
+    return false;
 
-  if (BLEHid.isStarted() && !BLEHid.isConnected() && BLEHid.isConnectPending() && BLEHid.peerName())
+  // BLEHid.loop() below connects synchronously, so the status stays up for
+  // the whole connection attempt
+  if (BLEHid.isConnectPending() && BLEHid.peerName())
   {
+    statusShow("Connecting BLE HID", BLEHid.peerName(), 0);
     drawScreen();
-    drawScreen("Connecting BLE HID", BLEHid.peerName());
-    delay(500);
+    BLEHid.loop();
+    statusShow(nullptr);
   }
+  else
+    BLEHid.loop();
 
-  BLEHid.loop();
-  if (!BLEHid.isConnected()) return 0;
+  if (!BLEHid.isConnected())
+  {
+    hidPushAndRotate = false;
+    return false;
+  }
 
   BleHidState input = BLEHid.update();
-  int event = input.isPressed ? REMOTE_PRESSED : 0;
-  if (!input.rotation && !input.wasClicked && !input.wasShortPressed) return event;
-
-  event |= REMOTE_CHANGED;
-  if (input.rotation)
-  {
-    event |= input.rotation << REMOTE_DIRECTION;
-    event |= REMOTE_PREFS;
-  }
-  if (input.wasClicked)
-    event |= REMOTE_CLICK;
-  if (input.wasShortPressed)
-    event |= REMOTE_SHORT_PRESS;
-  return event;
+  if(!input.isPressed) hidPushAndRotate = false;
+  else if(input.rotation && !(sleepOn() && sleepModeIdx == SLEEP_LOCKED))
+    hidPushAndRotate = true;
+  if(input.rotation)
+    return handleRotation(input.rotation, input.rotation, input.isPressed);
+  if(input.wasClicked || input.wasShortPressed)
+    return handleClick(input.wasShortPressed);
+  return false;
 }
 
 bool bleConsumeAbortPending(uint8_t bleMode)
 {
-  if (bleMode == BLE_ADHOC)
-    return BLESerial.consumeAbortPending();
+  if (bleMode == BLE_ADHOC || bleMode == BLE_KENWOOD || bleMode == BLE_FMDX)
+    return remoteConsumeAbortPending(remoteBLEState, bleReadInput,
+                                     selectedProtocol(bleMode));
 
-  if (bleMode == BLE_HID)
-    return BLEHid.consumeAbortPending();
+  if (bleMode == BLE_HID && BLEHid.consumeAbortPending())
+  {
+    hidPushAndRotate = false;
+    return true;
+  }
 
   return false;
+}
+
+void blePublishRds(const uint8_t* group)
+{
+  if(BLESerial.isConnected())
+    remoteRds(BLESerial, remoteBLEState, selectedProtocol(bleModeIdx), group);
 }

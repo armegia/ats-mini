@@ -3,55 +3,106 @@
 #include "TcpMode.h"
 
 #include <WiFi.h>
-#include <lwip/sockets.h>
 
 static WiFiServer tcpServer(TCP_CONTROL_PORT, 1);
 static WiFiClient tcpClient;
 static RemoteState remoteTCPState;
 static uint32_t lastListenAttempt;
+static bool tcpInputResetPending = true;
+static FmDxAuth tcpAuth;
+
+static void tcpDisconnect()
+{
+  tcpClient.stop();
+  tcpAuth.reset();
+  tcpInputResetPending = true;
+  remoteTCPState = RemoteState{};
+}
 
 static bool tcpIsConnected()
 {
   if(!tcpClient.connected())
   {
-    tcpClient.stop();
+    tcpDisconnect();
     return false;
   }
-  if(tcpClient.available()) return true;
+  return true;
+}
 
-  // The pinned core reports connected after EOF. Check only after draining
-  // WiFiClient's RX buffer, so a peer's final commands are still processed.
-  uint8_t byte;
-  if(recv(tcpClient.fd(), &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0)
-    tcpClient.stop();
-  return tcpClient.fd() >= 0;
+static RemoteProtocol selectedProtocol(uint8_t mode)
+{
+  return mode == TCP_KENWOOD ? RemoteProtocol::Kenwood :
+         mode == TCP_FMDX ? RemoteProtocol::FmDx : RemoteProtocol::Adhoc;
+}
+
+static InputEvent tcpReadInput(uint8_t& byte)
+{
+  if(tcpInputResetPending)
+  {
+    tcpInputResetPending = false;
+    return InputEvent::SessionReset;
+  }
+  if(tcpClient.fd() < 0) return InputEvent::NoData;
+
+  // Drain received bytes before checking EOF, without probing the socket for
+  // every byte of a command.
+  int value = tcpClient.read();
+  if(value < 0)
+    return tcpIsConnected() ? InputEvent::NoData : InputEvent::SessionReset;
+  byte = uint8_t(value);
+  return InputEvent::Byte;
 }
 
 void tcpStop()
 {
-  tcpClient.stop();
+  tcpDisconnect();
   tcpServer.end();
-  remoteTCPState = RemoteState{};
 }
 
-int tcpLoop(uint8_t tcpMode)
+static void tcpPollAuth()
+{
+  if(tcpInputResetPending)
+  {
+    tcpInputResetPending = false;
+    remoteTCPState = RemoteState{};
+    return;
+  }
+  if(!tcpAuth.poll(tcpClient, remoteTCPState.input))
+    tcpDisconnect();
+  else
+    tcpIsConnected();
+}
+
+static bool tcpSelectMode(uint8_t tcpMode)
+{
+  static uint8_t previousMode = TCP_OFF;
+  if(tcpMode != previousMode)
+  {
+    // Reconnect after switching protocols; queued input belongs to the old one.
+    tcpStop();
+    previousMode = tcpMode;
+  }
+  return tcpMode == TCP_ADHOC || tcpMode == TCP_KENWOOD || tcpMode == TCP_FMDX;
+}
+
+bool tcpLoop(uint8_t tcpMode)
 {
   bool networkUp = WiFi.status() == WL_CONNECTED || (WiFi.getMode() & WIFI_AP);
-  if(tcpMode != TCP_ADHOC || !networkUp)
+  if(!tcpSelectMode(tcpMode) || !networkUp)
   {
     if(tcpServer) tcpStop();
-    return 0;
+    return false;
   }
 
   if(!tcpServer)
   {
-    if(millis() - lastListenAttempt < 1000) return 0;
+    if(millis() - lastListenAttempt < 1000) return false;
     lastListenAttempt = millis();
     tcpServer.begin();
     if(!tcpServer)
     {
       tcpServer.end();
-      return 0;
+      return false;
     }
     tcpServer.setNoDelay(false);
   }
@@ -63,20 +114,36 @@ int tcpLoop(uint8_t tcpMode)
       incoming.stop(); // One controller at a time.
     else
     {
-      remoteTCPState = RemoteState{};
       tcpClient = incoming;
+      tcpInputResetPending = true;
+      if(tcpMode == TCP_FMDX && !tcpAuth.begin(tcpClient)) tcpDisconnect();
     }
   }
 
-  if(!tcpIsConnected()) return 0;
-  remoteTickTime(&tcpClient, &remoteTCPState);
-  if(!tcpClient.available()) return 0;
+  if(tcpAuth.pending())
+  {
+    tcpPollAuth();
+    return false;
+  }
 
-  return remoteDoCommand(&tcpClient, &remoteTCPState, tcpClient.read());
+  return remoteLoop(tcpClient, remoteTCPState, tcpReadInput,
+                    selectedProtocol(tcpMode));
 }
 
 bool tcpConsumeAbortPending(uint8_t tcpMode)
 {
-  if(tcpMode != TCP_ADHOC || !tcpClient.available()) return false;
-  return tcpClient.read() >= 0;
+  if(!tcpSelectMode(tcpMode)) return false;
+  if(tcpAuth.pending())
+  {
+    tcpPollAuth();
+    return false;
+  }
+  return remoteConsumeAbortPending(remoteTCPState, tcpReadInput,
+                                   selectedProtocol(tcpMode));
+}
+
+void tcpPublishRds(const uint8_t* group)
+{
+  if(!tcpAuth.pending() && !tcpInputResetPending && tcpClient.connected())
+    remoteRds(tcpClient, remoteTCPState, selectedProtocol(tcpModeIdx), group);
 }

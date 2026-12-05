@@ -48,26 +48,28 @@ static int getInterpolatedStrength(int rssi)
 static void drawSmallScale(uint32_t freq, int y)
 {
   const Band *band = getCurrentBand();
+  uint32_t minFreq = band->minimumFreq;
+  uint32_t maxFreq = band->maximumFreq;
   const uint16_t scaleStart = 51;
   const uint16_t scaleEnd = 269;
 
   for(int i=scaleStart+3; i<=scaleEnd-3; i+=2) spr.drawPixel(i, y, TH.scale_line);
   spr.drawCircle(scaleStart, y, 3, TH.scale_line);
   spr.drawCircle(scaleEnd, y, 3, TH.scale_line);
-  spr.fillCircle(scaleStart + (scaleEnd-scaleStart) * (freq - band->minimumFreq) / (band->maximumFreq - band->minimumFreq), y, 3, TH.scale_pointer);
+  spr.fillCircle(scaleStart + (uint64_t)(scaleEnd-scaleStart) * (freq - minFreq) / (maxFreq - minFreq), y, 3, TH.scale_pointer);
 
   char lim[8];
   spr.setTextColor(TH.scale_text);
   spr.setTextDatum(MC_DATUM);
   if(band->bandType==FM_BAND_TYPE)
-    sprintf(lim, "%0.2f", band->minimumFreq/100.00);
+    sprintf(lim, "%0.2f", minFreq/1000000.0);
   else
-    sprintf(lim, "%u", band->minimumFreq);
+    sprintf(lim, "%lu", (unsigned long)(minFreq / 1000));
   spr.drawString(lim, scaleStart-27, y, FONT_SMALL);
   if(band->bandType==FM_BAND_TYPE)
-    sprintf(lim, "%0.2f", band->maximumFreq/100.00);
+    sprintf(lim, "%0.2f", maxFreq/1000000.0);
   else
-    sprintf(lim, "%u", band->maximumFreq);
+    sprintf(lim, "%lu", (unsigned long)(maxFreq / 1000));
   spr.drawString(lim, scaleEnd+27, y, FONT_SMALL);
 }
 
@@ -150,7 +152,7 @@ static void drawLargeSNMeter(int snr, int x, int y)
 //
 // Draw alternative screen layout with the large S-meter.
 //
-void drawLayoutSmeter(const char *statusLine1, const char *statusLine2)
+void drawLayoutSmeter()
 {
   // Draw preferences write request icon
   drawSaveIndicator(SAVE_OFFSET_X, SAVE_OFFSET_Y);
@@ -190,26 +192,28 @@ void drawLayoutSmeter(const char *statusLine1, const char *statusLine2)
   );
 
   // Show station or channel name, if present
-  if(*getStationName() == 0xFF)
-    drawLongStationName(getStationName() + 1, MENU_OFFSET_X + 1 + 76 + MENU_DELTA_X + 2, RDS_OFFSET_Y);
-  else if(*getStationName())
-    drawStationName(getStationName(), RDS_OFFSET_X, RDS_OFFSET_Y);
+  const char *stationName = getStationName();
+  if(*stationName == 0xFF)
+    drawLongStationName(stationName + 1, ALT_MENU_OFFSET_X + MENU_WIDTH + 2, RDS_OFFSET_Y);
+  else if(*stationName)
+    drawStationName(stationName, RDS_OFFSET_X, RDS_OFFSET_Y);
 
   // Draw band scale
-  drawSmallScale(isSSB()? (currentFrequency + currentBFO/1000) : currentFrequency, 120);
+  drawSmallScale(currentFrequency, 120);
 
   // Draw left-side menu/info bar
   // @@@ FIXME: Frequency display (above) intersects the side bar!
-  drawSideBar(currentCmd, ALT_MENU_OFFSET_X, ALT_MENU_OFFSET_Y, MENU_DELTA_X);
+  drawSideBar(currentCmd, ALT_MENU_OFFSET_X, ALT_MENU_OFFSET_Y);
 
-  // Indicate FM pilot detection (stereo indicator)
-  drawAltStereoIndicator(ALT_STEREO_OFFSET_X, ALT_STEREO_OFFSET_Y, (currentMode==FM) && rx.getCurrentPilot());
+  // Indicate FM pilot detection, unless the audio is pinned to mono
+  drawAltStereoIndicator(ALT_STEREO_OFFSET_X, ALT_STEREO_OFFSET_Y,
+    (currentMode==FM) && (fmStereoIdx!=FM_STEREO_MONO) && rx.getCurrentPilot());
 
   if(currentCmd == CMD_SCAN)
   {
-    drawScanGraphs(isSSB()? (currentFrequency + currentBFO/1000) : currentFrequency);
+    drawScanGraphs(currentFrequency);
   }
-  else if(!drawWiFiStatus(statusLine1, statusLine2, STATUS_OFFSET_X, STATUS_OFFSET_Y))
+  else if(!drawStatus(STATUS_OFFSET_X, STATUS_OFFSET_Y))
   {
     // Show radio text if present, else show S & SN meters
     if(*getRadioText() || *getProgramInfo())

@@ -1,4 +1,8 @@
-#include "driver/rtc_io.h"
+#include <driver/rtc_io.h>
+#include <driver/gpio.h>
+#include <esp_timer.h>
+#include "Storage.h"
+#include "BleMode.h"
 #include "Common.h"
 #include "Themes.h"
 #include "Button.h"
@@ -9,19 +13,105 @@
 #include <sys/time.h>
 #include <time.h>
 
-// SSB patch for whole SSBRX initialization string
-#include "patch_init.h"
-
 extern ButtonTracker pb1;
 
 // Current sleep status, returned by sleepOn()
 static bool sleep_on = false;
 
-// Current SSB patch status
-static bool ssbLoaded = false;
+// esp_timer includes time spent in light sleep and is independent of the clock.
+uint16_t offTimerMinutes = 0;
+static int64_t offTimerDeadline = 0;
+
+static int64_t offTimerRemainingUs()
+{
+  int64_t remaining = offTimerDeadline - esp_timer_get_time();
+  return offTimerDeadline && remaining > 0 ? remaining : 0;
+}
+
+void offTimerRestart()
+{
+  offTimerDeadline = offTimerMinutes ? esp_timer_get_time() + (int64_t)offTimerMinutes * 60000000 : 0;
+}
+
+uint16_t offTimerRemainingMinutes()
+{
+  return (offTimerRemainingUs() + 59999999) / 60000000;
+}
+
+static void holdOutput(int pin, int level)
+{
+  if(pin < 0) return;
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, level);
+  gpio_hold_en((gpio_num_t)pin);
+}
+
+void receiverShutdown()
+{
+  muteOn(MUTE_FORCE, true, true);
+  netStop();
+  bleStop();
+  prefsSave();
+  rx.powerDown();
+  ledcWrite(PIN_LCD_BL, 0);
+  tft.sleep();
+  delay(120);
+
+  // Keep the receiver supply, amplifier, and backlight off in deep sleep.
+  ledcDetach(PIN_LCD_BL);
+  holdOutput(PIN_LCD_BL, LOW);
+  holdOutput(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
+  holdOutput(PIN_POWER_ON, LOW);
+  gpio_deep_sleep_hold_en();
+
+  // Discard both the encoder wake and any pending light-sleep timer wake.
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  rtc_gpio_pullup_dis((gpio_num_t)ENCODER_PUSH_BUTTON);
+  rtc_gpio_pulldown_dis((gpio_num_t)ENCODER_PUSH_BUTTON);
+  rtc_gpio_deinit((gpio_num_t)ENCODER_PUSH_BUTTON);
+  pinMode(ENCODER_PUSH_BUTTON, INPUT);
+  pinMode(ENCODER_PIN_A, INPUT);
+  pinMode(ENCODER_PIN_B, INPUT);
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_OFF);
+  esp_deep_sleep_start();
+}
+
+void offTimerTick()
+{
+  if(offTimerDeadline && !offTimerRemainingUs()) receiverShutdown();
+}
 
 // Time
 static bool clockHasBeenSet = false;
+
+// Status is owned by the main task, including updates from network operations.
+char statusLines[2][96];
+static bool statusDirty = false;
+static uint32_t statusStarted;
+static uint32_t statusDuration;
+
+void statusShow(const char *line1, const char *line2, uint32_t duration)
+{
+  strlcpy(statusLines[0], line1? line1 : "", sizeof(statusLines[0]));
+  strlcpy(statusLines[1], line2? line2 : "", sizeof(statusLines[1]));
+  statusStarted = millis();
+  statusDuration = (statusLines[0][0] || statusLines[1][0])? duration : 0;
+  statusDirty = true;
+}
+
+bool statusTick(uint32_t now)
+{
+  if(statusDuration && (uint32_t)(now - statusStarted) >= statusDuration)
+  {
+    statusLines[0][0] = statusLines[1][0] = '\0';
+    statusDuration = 0;
+    statusDirty = true;
+  }
+
+  bool changed = statusDirty;
+  statusDirty = false;
+  return(changed);
+}
 
 //
 // Get firmware version and build time, as a string
@@ -40,6 +130,14 @@ const char *getVersion(bool shorter)
   );
 
   return(versionString);
+}
+
+//
+// HTTP User-Agent for downloads
+//
+String getUserAgent()
+{
+  return("ATS-Mini/" + String(getVersion(true)));
 }
 
 //
@@ -66,122 +164,76 @@ const char *getMACAddress()
   return(macString);
 }
 
-//
-// Load SSB patch into SI4735
-//
-void loadSSB(uint8_t bandwidth, bool draw)
+std::atomic<bool> ampClassD{ampClassFixedD};
+
+// Startup and hardware mute both hold the amp off for more than 100 us.
+void enableAmp()
 {
-  if(!ssbLoaded)
+  if(digitalRead(PIN_AMP_EN) == AMP_ENABLE_LEVEL) return;
+  if(!ampClassFixedD && ampClassD)
   {
-    if(draw) drawMessage("Loading SSB");
-    rx.loadPatch(ssb_patch_content, sizeof(ssb_patch_content), bandwidth);
-    ssbLoaded = true;
+    // NS4160 Class D needs two rising edges with short HIGH and LOW intervals.
+    // See the NS4160 datasheet: https://esp32-si4732.github.io/ats-mini/hardware.html#datasheets
+    noInterrupts();
+    gpio_set_level((gpio_num_t)PIN_AMP_EN, HIGH);
+    delayMicroseconds(5);
+    gpio_set_level((gpio_num_t)PIN_AMP_EN, LOW);
+    delayMicroseconds(5);
+    gpio_set_level((gpio_num_t)PIN_AMP_EN, HIGH);
+    interrupts();
   }
+  else digitalWrite(PIN_AMP_EN, AMP_ENABLE_LEVEL);
 }
 
-void unloadSSB()
+bool setAmpClassD(bool classD)
 {
-  // Just mark SSB patch as unloaded
-  ssbLoaded = false;
+  if(ampClassFixedD || ampClassD == classD) return false;
+  ampClassD = classD;
+  if(digitalRead(PIN_AMP_EN) == AMP_ENABLE_LEVEL)
+  {
+    digitalWrite(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
+    delayMicroseconds(200);
+    enableAmp();
+  }
+  return true;
 }
 
 //
 // Mute sound on (x=1) or off (x=0), or get current status (x=2)
-// Do not call this too often because a short PIN_AMP_EN impulse can trigger amplifier mode D,
-// see the NS4160 datasheet https://esp32-si4732.github.io/ats-mini/hardware.html#datasheets
+// With a hardware clamp, leave the amplifier powered to avoid an enable thump.
 //
-bool muteOn(uint8_t mode, int x)
+bool muteOn(uint8_t mode, int x, bool muteAmp)
 {
-  // Current mute status
+  static bool manual = false;
+  static bool squelch = false;
   static bool muted = false;
 
-  // Current squelch status
-  static bool squelched = false;
+  if(x==0 || x==1)
+  {
+    if(mode == MUTE_MAIN) manual = x;
+    if(mode == MUTE_SQUELCH) squelch = x;
 
-  // Effective mute status
-  static bool status = false;
+    bool next = manual || squelch;
+    if(mode == MUTE_FORCE) next = x;
+    if(mode == MUTE_TEMP && x) next = true;
 
-  bool unmute = false;
-  bool mute = false;
-
-  if(x==1) {
-    status = true;
-    switch(mode) {
-    case MUTE_FORCE:
-      mute = true;
-      break;
-    case MUTE_MAIN:
-      if(!muted && !squelched) {
-        mute = true;
-      }
-      muted = true;
-      break;
-    case MUTE_SQUELCH:
-      if(!muted && !squelched) {
-        mute = true;
-      }
-      squelched = true;
-      break;
-    case MUTE_TEMP:
-      if(!muted && !squelched) {
-        mute = true;
-      }
-      break;
-    }
-  } else if(x==0) {
-    status = false;
-    switch(mode) {
-    case MUTE_FORCE:
-      unmute = true;
-      break;
-    case MUTE_MAIN:
-      if(muted && !squelched) {
-        unmute = true;
-      }
-      muted = false;
-      break;
-    case MUTE_SQUELCH:
-      if(!muted && squelched) {
-        unmute = true;
-      }
-      squelched = false;
-      break;
-    case MUTE_TEMP:
-      if(!muted && !squelched) {
-        unmute = true;
-      }
-      break;
+    // Reconfiguration can reset chip mute. Always reapply it for temporary and forced mutes.
+    if(next != muted || mode == MUTE_TEMP || mode == MUTE_FORCE)
+    {
+      muted = next;
+      const bool hasClamp = AUDIO_MUTE >= 0 && audioClamp;
+      const bool ampOff = muted && (muteAmp || !hasClamp);
+      if(ampOff) digitalWrite(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
+      if(AUDIO_MUTE >= 0) digitalWrite(AUDIO_MUTE, muted && hasClamp ? HIGH : LOW);
+      delay(50);
+      rx.setAudioMute(muted);
+      if(!ampOff) enableAmp();
     }
   }
 
-  if(mute) {
-    // Disable audio amplifier to silence speaker
-    if(PIN_AMP_EN >= 0) digitalWrite(PIN_AMP_EN, LOW);
-    // Activate the mute circuit
-    digitalWrite(AUDIO_MUTE, HIGH);
-    delay(50);
-    rx.setAudioMute(true);
-  }
-
-  if(unmute) {
-    // Deactivate the mute circuit
-    digitalWrite(AUDIO_MUTE, LOW);
-    delay(50);
-    rx.setAudioMute(false);
-    // Enable audio amplifier to restore speaker output
-    if(PIN_AMP_EN >= 0) digitalWrite(PIN_AMP_EN, HIGH);
-  }
-
-  switch(mode) {
-  case MUTE_MAIN:
-    return muted;
-  case MUTE_SQUELCH:
-    return squelched;
-  case MUTE_FORCE:
-  case MUTE_TEMP:
-  default:
-    return status;
-  }
+  if(mode == MUTE_MAIN) return manual;
+  if(mode == MUTE_SQUELCH) return squelch;
+  return muted;
 }
 
 //
@@ -212,12 +264,19 @@ bool sleepOn(int x)
 
       while(true)
       {
+        offTimerTick();
+        bool timedWake = offTimerDeadline != 0;
+        // Never miss expiry if the deadline passes between this and the tick.
+        if(timedWake) esp_sleep_enable_timer_wakeup(max(offTimerRemainingUs(), (int64_t)1));
         esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_PUSH_BUTTON, LOW);
         rtc_gpio_pullup_en((gpio_num_t)ENCODER_PUSH_BUTTON);
         rtc_gpio_pulldown_dis((gpio_num_t)ENCODER_PUSH_BUTTON);
         esp_light_sleep_start();
 
-        // Waking up here
+        // A timer wake shuts down without restoring the display or networking.
+        if(timedWake) esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+        offTimerTick();
+        if(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) continue;
         if(currentSleep) break; // Short click is enough to exit from sleep if timeout is enabled
 
         // Wait for a long press, otherwise enter the sleep again
@@ -242,7 +301,7 @@ bool sleepOn(int x)
       if(muteOn(MUTE_SQUELCH) && !muteOn(MUTE_MAIN)) muteOn(MUTE_FORCE, true);
       sleepOn(false);
       // Enable WiFi
-      netInit(wifiModeIdx, false);
+      netInit(wifiModeIdx);
     }
   }
   else if((x==0) && sleep_on)
@@ -337,6 +396,13 @@ bool clockUTCDateTimeToEpoch(int year, int month, int day, int hour, int minute,
   return(true);
 }
 
+// SNTP has already updated system time; do not set it again from a stale sample.
+void clockTimeSynchronized()
+{
+  clockHasBeenSet = true;
+  identifyFrequency(currentFrequency);
+}
+
 void clockReset()
 {
   clockHasBeenSet = false;
@@ -364,22 +430,21 @@ bool clockSetEpoch(uint32_t epoch)
   clockHasBeenSet = true;
 
   if(changed)
-    identifyFrequency(currentFrequency + currentBFO / 1000);
+    identifyFrequency(currentFrequency);
 
   return(changed);
 }
 
 //
-// Check if given frequency belongs to given band
+// Check if given frequency in Hz belongs to given band
 //
-bool isFreqInBand(const Band *band, uint16_t freq)
+bool isFreqInBand(const Band *band, uint32_t freqHz)
 {
-  return((freq>=band->minimumFreq) && (freq<=band->maximumFreq));
+  return((freqHz>=band->minimumFreq) && (freqHz<=band->maximumFreq));
 }
 
 //
 // Convert a frequency from Hz to mode-specific units
-// (TODO: use Hz across the whole codebase)
 //
 uint16_t freqFromHz(uint32_t freq, uint8_t mode)
 {
@@ -395,33 +460,12 @@ uint32_t freqToHz(uint16_t freq, uint8_t mode)
 }
 
 //
-// Extract BFO from a frequency in Hz
-//
-uint16_t bfoFromHz(uint32_t freq)
-{
-  return(freq % 1000);
-}
-
-//
-// Check if given memory entry belongs to given band
-//
-bool isMemoryInBand(const Band *band, const Memory *memory)
-{
-  uint16_t freq = freqFromHz(memory->freq, memory->mode);
-  if(freq<band->minimumFreq) return(false);
-  if(freq>band->maximumFreq) return(false);
-  if(freq==band->maximumFreq && bfoFromHz(memory->freq)) return(false);
-  if(memory->mode==FM && band->bandMode!=FM) return(false);
-  if(memory->mode!=FM && band->bandMode==FM) return(false);
-  return(true);
-}
-
-//
 // Get S-level signal strength from RSSI value
 //
 int getStrength(int rssi)
 {
-  if(switchThemeEditor()) return(17);
+  // Preview normal, strong-signal and empty bar colors together.
+  if(switchThemeEditor()) return(13);
 
   if(currentMode!=FM)
   {

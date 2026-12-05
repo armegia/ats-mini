@@ -210,7 +210,8 @@ OtaStatus otaStatus()
 static void otaDrawProgress()
 {
   OtaStatus status = otaStatus();
-  drawScreen("Updating Firmware", status.message.c_str());
+  statusShow("Updating Firmware", status.message.c_str(), 0);
+  drawScreen();
 }
 
 bool otaRequestLatest(bool install)
@@ -242,7 +243,7 @@ static bool otaDownloadLatest(bool install)
   http.setConnectTimeout(OTA_HTTP_TIMEOUT_SECONDS * 1000);
   http.setTimeout(OTA_HTTP_TIMEOUT_SECONDS * 1000);
   http.useHTTP10(true);
-  http.setUserAgent("ATS-Mini/" + String(getVersion(true)));
+  http.setUserAgent(getUserAgent());
 
   // The latest-release redirect provides the tag without downloading JSON/HTML.
   if(!http.begin(client, FIRMWARE_URL "/releases/latest"))
@@ -378,15 +379,7 @@ void otaTick()
   if(ota.resultPending.exchange(false))
   {
     currentCmd = CMD_NONE;
-    otaDrawProgress();
-    uint32_t shownAt = millis();
-    while(millis() - shownAt < 2000)
-    {
-      // Stop waiting if another OTA operation has started.
-      phase = ota.phase.load();
-      if(phase != OTA_FAILED && phase != OTA_CURRENT && phase != OTA_AVAILABLE) break;
-      delay(20);
-    }
-    drawScreen();
+    OtaStatus status = otaStatus();
+    statusShow("Updating Firmware", status.message.c_str());
   }
 }

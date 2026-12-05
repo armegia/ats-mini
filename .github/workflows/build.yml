@@ -29,9 +29,24 @@ on:
         required: false
 
 jobs:
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: "${{ github.event.inputs.revision || github.ref }}"
+      - name: Run unit tests
+        run: make -C ats-mini test
+
   build:
+    needs: tests
     name: build ${{ matrix.board.artifact-suffix }}
-    runs-on: ubuntu-latest
+    # compile-sketches@v1 pins Python 3.12.4, unavailable on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     permissions: {}
     strategy:
       fail-fast: true
@@ -42,6 +57,8 @@ jobs:
             fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PSRAM=opi,CPUFreq=80,USBMode=hwcdc,FlashMode=qio,PartitionScheme=custom,DebugLevel=none
             artifact-suffix: ospi
             cli-compile-flags: |
+              - --jobs
+              - "8"
               - --profile
               - esp32s3-ospi
               - --export-binaries
@@ -50,6 +67,8 @@ jobs:
             fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PSRAM=enabled,CPUFreq=80,USBMode=hwcdc,FlashMode=qio,PartitionScheme=custom,DebugLevel=none
             artifact-suffix: qspi
             cli-compile-flags: |
+              - --jobs
+              - "8"
               - --profile
               - esp32s3-qspi
               - --export-binaries
@@ -58,6 +77,8 @@ jobs:
             fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PSRAM=opi,CPUFreq=80,USBMode=hwcdc,FlashMode=qio,PartitionScheme=custom,DebugLevel=none
             artifact-suffix: lilygo-t-embed
             cli-compile-flags: |
+              - --jobs
+              - "8"
               - --profile
               - esp32s3-ospi
               - --export-binaries
@@ -142,7 +163,7 @@ jobs:
   release:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     strategy:

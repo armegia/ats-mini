@@ -4,6 +4,158 @@ The user manual is available at <https://esp32-si4732.github.io/ats-mini/manual.
 
 <!-- towncrier release notes start -->
 
+## 2.48 (2026-11-30)
+
+
+### Added
+
+- Choose Class AB (default) or D for the NS4160 speaker amplifier in Settings or Wi-Fi Config. Class D can draw 10–30 mA less depending on volume, but may add noise on weak stations. LILYGO T-Embed SI4732 is fixed at Class D.
+
+
+### Changed
+
+- Improve compatibility with flrig and fldigi's Kenwood TS-2000 profiles, including radio identification and signal strength reporting. Rename the USB, TCP, and Bluetooth CAT option to CAT TS-2000.
+
+## 2.47 (2026-11-29)
+
+
+### Added
+
+- Add CAT TS-480 mode over USB, TCP, and Bluetooth to control tuning, reception mode, volume, squelch, and VFO A/B, with signal strength and automatic status reporting.
+- Add Wi-Fi and Bluetooth transmit power settings to the web interface.
+- Add a Capacitor toggle to the receiver's Settings menu, sharing the automatic antenna capacitor setting with the Wi-Fi Config page ([discussion #409](https://github.com/esp32-si4732/ats-mini/discussions/409)).
+- Added FM-DX control over USB, TCP, and Bluetooth, with FM/AM tuning and seeking, signal strength and RDS reports, and spectrum scans. See [discussion #381](https://github.com/esp32-si4732/ats-mini/discussions/381).
+- Calibrate the battery ADC from the Wi-Fi Config page using a multimeter reading, or enter 0 to restore the default calibration.
+- Encoder acceleration option in the Settings menu and Wi-Fi Config page, enabled by default ([#378](https://github.com/esp32-si4732/ats-mini/discussions/378)).
+- Set the receiver’s Wi-Fi access point, mDNS and Bluetooth name under **Config → Connectivity**. The default mDNS address changes from `atsmini.local` to `ats-mini.local`.
+
+
+### Changed
+
+- Fix speaker muting on LILYGO T-Embed SI4732 and default Audio Clamp to Absent.
+- Turn off the amplifier during all mute operations when Audio Clamp is disabled.
+- Zoom Menu now shows menu and info panel text in uppercase, except for memory slot names.
+
+
+### Fixed
+
+- Fix Bluetooth HID seeking sometimes stopping immediately on the same frequency.
+- Fix crashes when rapidly refreshing the web configuration pages.
+
+## 2.46 (2026-11-18)
+
+
+### Added
+
+- Add an automatic antenna capacitor option to the Wi-Fi configuration page, disabled by default.
+
+
+### Changed
+
+- Default UTC offset changed from UTC-5 to UTC+0 for new or reset settings.
+
+
+### Fixed
+
+- Poll for tuning completion after the initial delay to fix skipped or backward frequency steps with custom DSP patches, and improve scans and seeks. [#391](https://github.com/esp32-si4732/ats-mini/issues/391)
+- Preserve mute and squelch across band or mode changes, including click suppression on receivers without an audio clamp circuit. [#408](https://github.com/esp32-si4732/ats-mini/issues/408)
+- Improve NTP synchronization reliability by using `atsmini.pool.ntp.org` and allowing up to 45 seconds for synchronization in Sync Only mode ([discussion #396](https://github.com/esp32-si4732/ats-mini/discussions/396)). Synchronize every four hours instead of every five minutes while connected.
+- Keep antenna capacitor settings consistent between AM tuning and seeking. See [discussion #163](https://github.com/esp32-si4732/ats-mini/discussions/163).
+
+## 2.45 (2026-10-22)
+
+
+### Added
+
+- Added RDS OFF option to turn off RDS. [#388](https://github.com/esp32-si4732/ats-mini/issues/388)
+
+
+### Fixed
+
+- Fixed missing, truncated, or mixed RDS text and unnecessary station name resets, including corruption from empty RDS responses.
+- Improved RDS processing to reduce delayed updates and lost data.
+- RDS station names now update only after all four segments have arrived in order, starting with segment zero.
+
+## 2.44 (2026-10-18)
+
+
+### Added
+
+- Add display, radio, power, and connectivity settings to the Config web page, including Bluetooth Unpair All. Move Audio Clamp configuration from the receiver menu to the web page.
+
+
+### Changed
+
+- Move network settings and web login credentials to a separate Wi-Fi page, and add Wi-Fi mode selection. Organize Config settings into sections.
+- Short pressing the Off Timer menu entry now shuts down the receiver into deep sleep. Clicking still opens the timer settings, where a short press disables the timer.
+
+
+### Fixed
+
+- Suppress clicks when muting or changing bands or modes on receivers without an audio clamp circuit. Disable Audio Clamp on the Config web page for these receivers.
+
+## 2.43 (2026-10-14)
+
+
+### Added
+
+- Added VFO A/B tuning slots that persist across restarts. Click the VFO A/B menu item to switch slots, or short press to copy the active slot to the other.
+- Added an Off Timer to shut down the receiver after 5–240 minutes. Cycle the power switch to restart the receiver.
+- Download a BMP screenshot from the Wi-Fi web interface’s status page, one download at a time.
+
+
+### Changed
+
+- Keep tuning and menus responsive while connecting to Wi-Fi or synchronizing the clock. Failed time synchronization no longer clears the clock, and changing RDS settings preserves time set via Wi-Fi.
+- Remote control over USB, TCP, and Bluetooth is more reliable and no longer freezes receiver controls while waiting for commands.
+- Renamed Sleep to Sleep Timer, added a “sec” label, and show “Off” when disabled.
+
+
+### Fixed
+
+- Fixed saving preferences after button actions, including saving and deleting memory slots. Menu navigation no longer triggers unnecessary saves.
+- Preserved SSB fine tuning across band changes and restarts, and fixed recalling memories that differ only below 1 kHz. SSB tuning now uses a fixed 28 kHz tuning grid so the BFO no longer depends on tuning direction. WARNING: this update resets saved band frequencies, modes, steps, bandwidths, and SSB calibration.
+
+## 2.42 (2026-09-30)
+
+
+### Added
+
+- Add a web-based memory editor with slot names, reordering, and JSON import/export.
+- Show memory slot names in the memory menu and below matching frequencies, with RDS station names taking priority.
+- Show used and free internal heap and PSRAM in a small, muted footer on each receiver web page.
+- The remote `#` command accepts an optional name, and `$` includes saved names in its output.
+
+
+### Changed
+
+- Reordered the settings menu to group related controls.
+- The default layout's RSSI meter now shows empty bars across its full range.
+
+## 2.41 (2026-09-29)
+
+
+### Added
+
+- An FM Stereo setting to force mono audio instead of letting the receiver blend down to mono by itself, which trades the stereo image for less hiss on weak stations. [#371](https://github.com/esp32-si4732/ats-mini/issues/371)
+- Binary screenshot command `c` sends a BMP file directly using half as much data. [#373](https://github.com/esp32-si4732/ats-mini/issues/373)
+- Add temporary AVC Hold in LSB/USB via short press in the AVC menu. Rotation resumes automatic AVC; band/mode reinitialization or restart clears Hold.
+- Experimental AM/SSB patch sets can be uploaded over Wi-Fi and selected from the Patches page or Settings → DSP Patches. See [discussion #377](https://github.com/esp32-si4732/ats-mini/discussions/377).
+
+
+### Changed
+
+- FM Region and FM Stereo can be changed in any mode and take effect when using FM. [#371](https://github.com/esp32-si4732/ats-mini/issues/371)
+- Faster screenshot capture with more reliable USB transfers. [#373](https://github.com/esp32-si4732/ats-mini/issues/373)
+- Scan for Bluetooth HID remotes with a 25% duty cycle instead of 100%, so the Bluetooth radio is busy for a quarter of each scan. [#374](https://github.com/esp32-si4732/ats-mini/issues/374)
+
+
+### Fixed
+
+- Keep controls responsive while showing Bluetooth, Wi-Fi, and firmware update status messages. [#374](https://github.com/esp32-si4732/ats-mini/issues/374)
+- Apply volume changes made while muted and preserve hardware mute across band/mode changes, including on T-Embed.
+- Initialize SSB consistently when switching from FM and clear leftover sideband bits when returning to AM or FM, so receiver configuration no longer depends on previously used modes.
+
 ## 2.40-sync (2026-09-19)
 
 
