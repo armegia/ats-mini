@@ -28,13 +28,21 @@ private-fork workflow. Read the repository itself as the source of truth.
   `.gitignore` should contain generated artifacts, caches, editor leftovers,
   and secrets only; do not use it to hide project documentation or operating
   instructions.
-- Preserve the public development attribution for the synchronous-AM fork:
-  Antonio (`@armegia`) defined the goal, selected the reference implementation,
-  made product and release decisions, reviewed the result, and performed OSPI
-  hardware validation. OpenAI Codex performed the repository analysis, feature
-  port and integration, build-tooling work, compile validation, upstream merges,
-  and documentation/release drafting. Goshante's ATS_EX remains credited as the
-  source of the synchronous-AM behavior.
+- Preserve the public development attribution for the synchronous-AM fork,
+  and credit each AI tool only for the work it actually did:
+  - Antonio (`@armegia`) defined the goal, selected the reference
+    implementation, made product and release decisions, reviewed the result,
+    and performed OSPI hardware validation.
+  - OpenAI Codex performed the repository analysis, feature port and
+    integration, build-tooling work, compile validation, upstream merges for
+    the earlier releases, and documentation/release drafting.
+  - Anthropic's Claude (Claude Opus 5.5 in Claude Code) analyzed upstream's
+    custom DSP patches, performed the upstream `2.48` merge, implemented the
+    SYNC suspension with custom SSB patches, archived the patches, compiled
+    both variants, and drafted the `2.48-sync` documentation and release
+    materials.
+  - Goshante's ATS_EX remains credited as the source of the synchronous-AM
+    behavior.
 
 ## Build and VS Code workflow
 

@@ -120,6 +120,15 @@ changes, and drafted the documentation and release materials. Antonio reviewed
 and accepted the changes and is the fork maintainer. The original synchronous
 AM approach is credited to Goshante's ATS_EX firmware.
 
+The 2.48-sync update was produced with Anthropic's Claude (Claude Opus 5.5,
+using Claude Code), not with Codex. Claude analyzed upstream's experimental
+DSP patch sets and their interaction with Sync, merged upstream 2.48, adapted
+Sync to upstream's patch loading and settings-saving changes, implemented the
+suspension of Sync while a custom SSB patch is loaded, compiled the OSPI and
+QSPI variants, and drafted the documentation and release materials. Antonio
+decided that Sync must be unavailable with custom SSB patches, reviewed the
+result, and is responsible for its hardware validation.
+
 ## Settings menu
 
 * **Brightness** - Display brightness level (10...255). The minimal one draws about 80mA of the battery power, the default one about 100mA, the max level about 120mA.
