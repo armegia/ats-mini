@@ -78,6 +78,8 @@ Sync mode uses the SSB patch AFC to lock onto an AM carrier. It is available as 
 
 When unlocked in ordinary USB or LSB mode, tuning away from the carrier changes the recovered audio pitch. When Sync is locked, the AFC follows small carrier offsets and keeps the audio pitch stable. Moving too far away from the carrier will eventually exceed its locking range.
 
+Ordinary USB and LSB fine-tune within a 28 kHz range without retuning the receiver. Sync must stay centered on the carrier, so while Sync is on the receiver retunes at every 1 kHz boundary instead, and fine tuning only covers the remaining few hundred Hz. A short click can be heard each time a 1 kHz boundary is crossed.
+
 Initial hardware validation used a local AM broadcast on 954 kHz. AM and ordinary SSB reception worked normally, while ordinary SSB produced the expected pitch change when detuned. With Sync enabled, the recovered pitch remained stable with approximately 1 kHz of detuning, reaching about 953 or 955 kHz depending on the selected sideband. This is the expected synchronous detection behavior. The OSPI build was also flashed and verified successfully after updating the Arduino ESP32 core to 3.3.11. The QSPI build compiles successfully but has not been tested on hardware. The complete set of bandwidth filters has not yet been tested exhaustively.
 
 The OSPI build for the 2.37-sync release was subsequently flashed and verified
@@ -105,7 +107,17 @@ Sync setting is kept and applies again when **Default**, or a set without an
 SSB patch, is selected. Patch sets that contain only an AM patch do not affect
 Sync.
 
-The 2.48-sync build has not yet been tested on hardware.
+The first 2.48-sync candidate did not hold the carrier: after the upstream SSB
+tuning rework, the receiver could sit up to 14 kHz away from the carrier and
+any detuning was heard as a beat. The second candidate restores 1 kHz receiver
+tuning while Sync is on. Its OSPI build was tested on hardware in USB and LSB
+on 999 kHz (a marginal signal) and on 7250 kHz: the recovered pitch stayed
+stable while fine tuning, with no audible carrier tone, and the expected click
+was heard at each 1 kHz boundary. On these weaker signals Sync seemed slower
+and less steady to lock than in the earlier tests on a strong local station,
+which could not be received at the test location. Sync with custom SSB patches,
+Sync persistence after restart, and the QSPI build have not yet been tested on
+hardware.
 
 #### Development attribution
 
@@ -124,8 +136,9 @@ The 2.48-sync update was produced with Anthropic's Claude (Claude Opus 5.5,
 using Claude Code), not with Codex. Claude analyzed upstream's experimental
 DSP patch sets and their interaction with Sync, merged upstream 2.48, adapted
 Sync to upstream's patch loading and settings-saving changes, implemented the
-suspension of Sync while a custom SSB patch is loaded, compiled the OSPI and
-QSPI variants, and drafted the documentation and release materials. Antonio
+suspension of Sync while a custom SSB patch is loaded, diagnosed and fixed the
+Sync tuning regression found in hardware testing, compiled the OSPI and QSPI
+variants, and drafted the documentation and release materials. Antonio
 decided that Sync must be unavailable with custom SSB patches, reviewed the
 result, and is responsible for its hardware validation.
 

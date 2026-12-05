@@ -38,7 +38,8 @@ private-fork workflow. Read the repository itself as the source of truth.
     the earlier releases, and documentation/release drafting.
   - Anthropic's Claude (Claude Opus 5.5 in Claude Code) analyzed upstream's
     custom DSP patches, performed the upstream `2.48` merge, implemented the
-    SYNC suspension with custom SSB patches, archived the patches, compiled
+    SYNC suspension with custom SSB patches, diagnosed and fixed the SYNC
+    tuning-grid regression, archived the patches, compiled
     both variants, and drafted the `2.48-sync` documentation and release
     materials.
   - Goshante's ATS_EX remains credited as the source of the synchronous-AM
@@ -106,6 +107,14 @@ private-fork workflow. Read the repository itself as the source of truth.
   shown, and the Sync menu refuses to open; the saved `Sync` preference is kept
   and applies again when Default is selected. Custom AM-only patch sets do not
   affect SYNC.
+- Upstream `2.43` tunes SSB on a fixed 28 kHz receiver grid and does all fine
+  tuning with the BFO (up to `MAX_BFO`, 14 kHz). SYNC cannot work that way: the
+  DSP AFC locks onto a carrier near the receiver frequency and the BFO offset
+  is applied after it, so any BFO offset is heard as a beat. While
+  `syncActive()`, `getReceiverFrequency()` therefore uses a 1 kHz grid (BFO
+  within +/-500 Hz), which retunes the chip at each kHz boundary, as the fork
+  did before 2.43. Keep this rule when merging further upstream SSB tuning
+  changes.
 - The experimental patch binaries are archived with provenance and SHA-256
   sums in the private Gitea repository `antonio/si4732-dsp-patches`. No license
   has been published for them: do not commit them to this repository or attach
@@ -132,9 +141,17 @@ private-fork workflow. Read the repository itself as the source of truth.
     the `2.40-sync` candidate;
   - RDS Clock Time synchronization and web authentication were not verified;
   - the QSPI build compiles with core 3.3.11 but remains hardware-untested;
-  - the `2.48-sync` candidate (Arduino ESP32 core 3.3.13) has not yet been
-    hardware-tested; it needs SYNC rechecked after upstream's `2.43` SSB tuning
-    rework, SYNC persistence, and SYNC suspension with a custom SSB patch;
+  - the `2.48-sync` rc1 OSPI binary (Arduino ESP32 core 3.3.13) failed on
+    hardware: `USB S` was shown with the Default patch, but detuning produced
+    a carrier beat as in ordinary SSB, because of the 28 kHz tuning grid;
+  - the `2.48-sync` rc2 OSPI build with the 1 kHz SYNC grid was flashed and
+    tested in USB and LSB on 999 kHz (marginal) and 7250 kHz (954 kHz is not
+    receivable at the current test location): the recovered pitch stayed
+    stable while fine tuning, no carrier tone was heard, and a click was heard
+    at each 1 kHz boundary. Locking seemed slower and less steady than the
+    earlier 954 kHz tests, probably because these signals are weaker; this
+    needs more testing. SYNC persistence and SYNC suspension with a custom SSB
+    patch have not been tested yet;
   - a limited indoor test indicated that per-mode squelch responds in AM, but
     it was not tested exhaustively; no useful SSB squelch action was observed,
     as expected from the SI4732 SSB-patch signal-metric limitation;
@@ -172,8 +189,10 @@ private-fork workflow. Read the repository itself as the source of truth.
   version suffix and displays the expected message. Manual web upload remains
   available in the code but is not hardware-tested; USB flashing is allowed.
 - `v2.48-sync` is the candidate based on upstream `v2.48`. It is not yet
-  released or hardware-tested. Upstream `2.43` resets saved band frequencies,
-  modes, steps, bandwidths, and SSB calibration; the maintainer accepts that.
+  released. Candidates are Gitea draft releases without tags: rc1 had the
+  SYNC tuning regression; rc2 fixes it and is partly hardware-tested (see
+  above). Upstream `2.43` resets saved band frequencies, modes, steps,
+  bandwidths, and SSB calibration; the maintainer accepts that.
 
 ## Private Gitea workflow
 

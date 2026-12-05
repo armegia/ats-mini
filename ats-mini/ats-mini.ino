@@ -361,15 +361,21 @@ uint32_t consumeEncoderCounts()
   return ((uint32_t)encCountAccel << 16) | ((uint16_t)encCount & 0xFFFF);
 }
 
-// Select the nearest point on the 28 kHz SSB tuning grid within the band.
+// Select the nearest point on the SSB tuning grid within the band.
 // Return receiver units: 10 kHz for FM, 1 kHz for AM/SSB.
+//
+// Ordinary SSB uses a 28 kHz grid and tunes by BFO within it. SYNC cannot:
+// the DSP AFC locks onto a carrier near the receiver frequency, and the BFO
+// offset is applied after it, so any BFO offset is heard as a beat. While
+// SYNC is active, keep the receiver on the nearest kHz (BFO within +/-500 Hz),
+// as the fork did before upstream 2.43.
 uint16_t getReceiverFrequency(uint32_t freq)
 {
   if(isSSB())
   {
     const Band *band = getCurrentBand();
-    const uint32_t spacing = 2 * MAX_BFO;
-    freq = ((freq + MAX_BFO) / spacing) * spacing;
+    const uint32_t spacing = syncActive()? 1000 : 2 * MAX_BFO;
+    freq = ((freq + spacing / 2) / spacing) * spacing;
     freq = constrain(freq, band->minimumFreq, band->maximumFreq);
   }
   return freqFromHz(freq, currentMode);
