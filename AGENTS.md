@@ -90,8 +90,20 @@ private-fork workflow. Read the repository itself as the source of truth.
 - Changing SYNC reloads the SSB patch so the DSP properties take effect. The
   setting is persisted in NVS as `Sync`, is available only in USB/LSB, and is
   shown in the UI as `USB S` or `LSB S`.
-- The current development target is based on upstream `2.40` and is displayed
-  as `2.40-sync`. Keep fork releases as an upstream version plus a suffix rather
+- Upstream `2.41` added uploadable custom AM/SSB DSP patch sets (discussion
+  #377). SYNC is a mode of the built-in Default SSB patch, and the experimental
+  custom SSB patches are different DSP programs that need not implement it.
+  SYNC is therefore active only while USB/LSB runs the Default SSB patch. With
+  a custom SSB patch, USB/LSB use ordinary SSB settings, `USB S`/`LSB S` is not
+  shown, and the Sync menu refuses to open; the saved `Sync` preference is kept
+  and applies again when Default is selected. Custom AM-only patch sets do not
+  affect SYNC.
+- The experimental patch binaries are archived with provenance and SHA-256
+  sums in the private Gitea repository `antonio/si4732-dsp-patches`. No license
+  has been published for them: do not commit them to this repository or attach
+  them to public releases.
+- The current development target is based on upstream `2.48` and is displayed
+  as `2.48-sync`. Keep fork releases as an upstream version plus a suffix rather
   than pretending to be a new upstream release.
 - Current hardware validation used a local AM station at 954 kHz:
   - AM reception worked;
@@ -112,6 +124,9 @@ private-fork workflow. Read the repository itself as the source of truth.
     the `2.40-sync` candidate;
   - RDS Clock Time synchronization and web authentication were not verified;
   - the QSPI build compiles with core 3.3.11 but remains hardware-untested;
+  - the `2.48-sync` candidate (Arduino ESP32 core 3.3.13) has not yet been
+    hardware-tested; it needs SYNC rechecked after upstream's `2.43` SSB tuning
+    rework, SYNC persistence, and SYNC suspension with a custom SSB patch;
   - a limited indoor test indicated that per-mode squelch responds in AM, but
     it was not tested exhaustively; no useful SSB squelch action was observed,
     as expected from the SI4732 SSB-patch signal-metric limitation;
@@ -148,12 +163,20 @@ private-fork workflow. Read the repository itself as the source of truth.
   GitHub update path refuses official releases while the build has a non-empty
   version suffix and displays the expected message. Manual web upload remains
   available in the code but is not hardware-tested; USB flashing is allowed.
+- `v2.48-sync` is the candidate based on upstream `v2.48`. It is not yet
+  released or hardware-tested. Upstream `2.43` resets saved band frequencies,
+  modes, steps, bandwidths, and SSB calibration; the maintainer accepts that.
 
 ## Private Gitea workflow
 
 - The maintainer's private Gitea is `http://192.168.1.2:3000`, account
-  `antonio`. This address is not a credential, but do not publish it in
-  user-facing project documentation.
+  `antonio`. `192.168.1.193` is the same server: the `origin` remote uses
+  `192.168.1.2`, while the `tea` login and its returned clone URLs use
+  `192.168.1.193`. These addresses are not credentials, but do not publish
+  them in user-facing project documentation.
+- The maintainer may store any fork artifact on this private server, such as
+  release candidates or third-party binaries that should not be hunted down
+  again in forums.
 - Repository creation must use `tea` or the Gitea API; SSH can push to an
   existing repository but cannot create one.
 - `tea` 0.16.0 is installed through WinGet. The WinGet shim currently fails to
