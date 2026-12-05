@@ -160,6 +160,7 @@ bool scanBandRange(uint32_t from, uint32_t to, uint32_t step, uint32_t bandwidth
 uint8_t getRDSMode();
 int getTotalRDSModes();
 const char *getCurrentModeDesc();
+bool syncActive();
 
 int8_t getCurrentUTCOffset();
 int getTotalUTCOffsets();

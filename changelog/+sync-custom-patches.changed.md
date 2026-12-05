@@ -1,0 +1,1 @@
+Sync (synchronous AM) is unavailable while the active DSP patch set includes a custom SSB patch, because those patches are not expected to provide it. USB and LSB then work as ordinary SSB; the Sync setting applies again when the Default SSB patch is used.

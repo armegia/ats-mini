@@ -19,6 +19,8 @@ bool patchesSelect(uint8_t slot);
 void loadDSPPatch(uint8_t bandwidth, bool draw = true);
 // Force the next loadDSPPatch() call to download the patch again.
 void invalidateDSPPatch();
+// True while LSB/USB runs an uploaded SSB patch instead of the built-in one.
+bool customSSBPatchLoaded();
 bool patchesDelete(uint8_t slot, const char *&error);
 bool patchesRequestSelection(uint8_t slot, const char *&error);
 

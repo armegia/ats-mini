@@ -238,6 +238,11 @@ void invalidateDSPPatch()
   loadedSlot = loadedMode = 255;
 }
 
+bool customSSBPatchLoaded()
+{
+  return loadedMode == PATCH_SSB && loadedSlot && loadedSlot <= PATCH_SET_COUNT;
+}
+
 // Only inactive slots can change; selection is blocked during file operations.
 void loadDSPPatch(uint8_t bandwidth, bool draw)
 {

@@ -64,7 +64,7 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 * **AGC/ATTN** - Automatic Gain Control (on/off) or Attenuation level. The attenuator is not applicable to SSB mode.
 * **AVC** - Sets the maximum gain for automatic volume control (not applicable to FM mode). In LSB/USB, short press toggles Hold to disable AVC and hold the current gain. Rotate to resume automatic AVC and adjust the maximum gain. Hold is temporary and clears on band/mode reinitialization or restart; the displayed maximum gain is not a measurement of held gain.
 * **SoftMute** - Sets softmute max attenuation (only applicable to AM/SSB).
-* **Sync** - Enables synchronous AM reception while USB or LSB mode is active. The current mode is shown as `USB S` or `LSB S` while synchronization is enabled.
+* **Sync** - Enables synchronous AM reception while USB or LSB mode is active. The current mode is shown as `USB S` or `LSB S` while synchronization is enabled. Sync is unavailable while the active DSP patch set includes a custom SSB patch.
 * **Settings** - Settings submenu.
 
 ### Synchronous AM reception
@@ -93,6 +93,19 @@ GitHub firmware update check was refused and displayed the expected message,
 preventing replacement by an official build without the Sync feature. Manual
 custom-firmware upload through the web interface was not tested. The 2.40-sync
 QSPI build remains compile-tested only.
+
+#### Sync and DSP patches
+
+Sync is a feature of the receiver's built-in SSB patch. The experimental custom
+SSB patches that can be uploaded on the **Patches** page are different DSP
+programs and are not expected to provide it. While the active patch set
+includes a custom SSB patch, USB and LSB work as ordinary SSB, the mode
+indicator does not show `S`, and the **Sync** menu item cannot be opened. The
+Sync setting is kept and applies again when **Default**, or a set without an
+SSB patch, is selected. Patch sets that contain only an AM patch do not affect
+Sync.
+
+The 2.48-sync build has not yet been tested on hardware.
 
 #### Development attribution
 

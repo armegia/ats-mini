@@ -228,9 +228,17 @@ const char *bandModeDesc[] = { "FM", "LSB", "USB", "AM" };
 
 int getTotalModes() { return(ITEM_COUNT(bandModeDesc)); }
 
+// SYNC is a mode of the built-in SSB patch. Uploaded SSB patches are
+// different DSP programs and need not implement it, so SYNC only applies
+// while the built-in SSB patch is loaded. The saved setting is kept.
+bool syncActive()
+{
+  return syncEnabled && isSSB() && !customSSBPatchLoaded();
+}
+
 const char *getCurrentModeDesc()
 {
-  if(syncEnabled)
+  if(syncActive())
   {
     if(currentMode == LSB) return("LSB S");
     if(currentMode == USB) return("USB S");
@@ -1351,8 +1359,9 @@ void doSoftMute(int16_t enc)
 
 void doSync(int16_t enc)
 {
-  // Synchronous AM is provided by the SSB patch and only applies to USB/LSB.
-  if(!isSSB()) return;
+  // Synchronous AM is provided by the built-in SSB patch and only applies
+  // to USB/LSB.
+  if(!isSSB() || customSSBPatchLoaded()) return;
 
   bool newValue = wrap_range(syncEnabled, enc, 0, 1);
   if(newValue == syncEnabled) return;
@@ -1418,8 +1427,10 @@ static void clickMenu(int cmd, bool shortPress)
     case MENU_VFO:      clickVfo(shortPress);       break;
 
     case MENU_SYNC:
-      // SYNC is an SSB-patch feature and is not available in FM/AM.
-      if(isSSB()) currentCmd = CMD_SYNC;
+      // SYNC needs USB/LSB and the built-in SSB patch.
+      if(!isSSB()) break;
+      if(customSSBPatchLoaded()) statusShow("Sync unavailable", "Custom SSB patch");
+      else currentCmd = CMD_SYNC;
       break;
 
     case MENU_MEMORY:

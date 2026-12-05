@@ -438,8 +438,9 @@ void useBand(Band *band)
       rx.setSSB(minFreq, maxFreq, receiverFreq, 0, currentMode);
       // Initialize SSB with automatic AVC. ATS_EX synchronous AM enables the
       // DSP AFC and uses the SYNC AVC divider; ordinary SSB disables AFC.
-      rx.setSSBConfig(getCurrentBandwidth()->idx, 1, syncEnabled ? 3 : 0, 1, 0,
-                      syncEnabled ? 0 : 1);
+      bool sync = syncActive();
+      rx.setSSBConfig(getCurrentBandwidth()->idx, 1, sync ? 3 : 0, 1, 0,
+                      sync ? 0 : 1);
       // G8PTN: Commented out
       //rx.setSsbSoftMuteMaxAttenuation(softMuteMaxAttIdx);
     }
