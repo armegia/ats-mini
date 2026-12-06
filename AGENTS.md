@@ -192,12 +192,15 @@ private-fork workflow. Read the repository itself as the source of truth.
   GitHub update path refuses official releases while the build has a non-empty
   version suffix and displays the expected message. Manual web upload remains
   available in the code but is not hardware-tested; USB flashing is allowed.
-- `v2.50-sync` is the next candidate, based on upstream `v2.50`; it is not
-  yet released or hardware-tested.
-- `v2.48-sync` was the previous candidate, based on upstream `v2.48`, and was
-  never released. Candidates are Gitea draft releases without tags: rc1 had the
-  SYNC tuning regression; rc2 fixes it and is partly hardware-tested (see
-  above). Upstream `2.43` resets saved band frequencies, modes, steps,
+- `v2.50-sync-rc1` (tag at the upstream `v2.50` merge) is the current
+  candidate. It is marked UNTESTED: the maintainer has only partly tried it,
+  so keep that label until a full hardware test is reported.
+- `v2.48-sync-rc2` (tagged) fixes the SYNC tuning regression and is partly
+  hardware-tested (see above). `v2.48-sync` rc1 had the regression; it is an
+  untagged Gitea draft only and is not published on GitHub.
+- Candidates are Gitea draft releases and, at the maintainer's request, public
+  GitHub pre-releases with annotated `vX.YY-sync-rcN` tags. Never attach the
+  experimental DSP patches to either. Upstream `2.43` resets saved band frequencies, modes, steps,
   bandwidths, and SSB calibration; the maintainer accepts that.
 
 ## Private Gitea workflow
