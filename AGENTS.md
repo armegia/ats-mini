@@ -199,8 +199,9 @@ private-fork workflow. Read the repository itself as the source of truth.
   hardware-tested (see above). `v2.48-sync` rc1 had the regression; it is an
   untagged Gitea draft only and is not published on GitHub.
 - Candidates are Gitea draft releases and, at the maintainer's request, public
-  GitHub pre-releases with annotated `vX.YY-sync-rcN` tags. Never attach the
-  experimental DSP patches to either. Upstream `2.43` resets saved band frequencies, modes, steps,
+  GitHub pre-releases with annotated `vX.YY-sync-rcN` tags. Never put the
+  experimental DSP patches on GitHub (repository or releases); the private
+  Gitea may hold them, as `antonio/si4732-dsp-patches` already does. Upstream `2.43` resets saved band frequencies, modes, steps,
   bandwidths, and SSB calibration; the maintainer accepts that.
 
 ## Private Gitea workflow
